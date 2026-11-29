@@ -39,6 +39,20 @@ It's built on **Firebase AI Logic hybrid inference**: Gemini in the cloud when i
 |---|---|---|
 | ![Home in dark mode](docs/screenshots/home-dark.png) | ![Edit chat in dark mode](docs/screenshots/edit-chat-dark.png) | ![Settings](docs/screenshots/settings-dark.png) |
 
+### The Arcade
+
+Eight built-in games with lives, levels and a high-score table. They work offline from the first launch, and games you build show up next to them.
+
+| Block Drop | Apple Snake | Star Patrol | Lane Dash |
+|---|---|---|---|
+| ![Block Drop](docs/screenshots/arcade-blocks.png) | ![Apple Snake](docs/screenshots/arcade-snake.png) | ![Star Patrol](docs/screenshots/arcade-shooter.png) | ![Lane Dash](docs/screenshots/arcade-dash.png) |
+
+| Sky Hop | Brick Bash | Fruit Fall | Hamster Bop |
+|---|---|---|---|
+| ![Sky Hop](docs/screenshots/arcade-hop.png) | ![Brick Bash](docs/screenshots/arcade-bricks.png) | ![Fruit Fall](docs/screenshots/arcade-catch.png) | ![Hamster Bop](docs/screenshots/arcade-bop.png) |
+
+<p align="center"><img src="docs/screenshots/arcade.png" width="280" alt="The Arcade tab: your games, then the built-in ones" /></p>
+
 ## What you can do
 
 | | |
