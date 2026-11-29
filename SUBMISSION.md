@@ -384,7 +384,7 @@ npm run android          # requires JDK 17+, Android SDK, and google-services.js
 
 Or download the APK from the latest release (above), or build your own on EAS (no local SDK
 needed): `npm run build:apk` produces an installable APK on the `preview` update channel, and JavaScript fixes reach it over the air with
-`npm run update:preview`. See the README section "Android builds (APK) and over-the-air updates".
+`npm run update:preview`. See "Android builds (APK) and over-the-air updates" in [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
 
 On a Nano-capable device (recent Pixel/Galaxy S), the on-device path runs on Gemini Nano 4 through
 AICore. On other devices it falls back to the cloud.
@@ -394,7 +394,7 @@ AICore. On other devices it falls back to the cloud.
 The released APK talks to our Firebase project, which has **AI Logic** enabled and **App Check**
 enforced with Play Integrity, so the cloud half works on a judge's phone as installed. If you build
 from source against your own Firebase project instead, configure App Check as described in the
-README (reCAPTCHA Enterprise for web, Play Integrity for Android release builds, debug tokens for
+[`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) (reCAPTCHA Enterprise for web, Play Integrity for Android release builds, debug tokens for
 development builds). When App Check does refuse a request (an emulator, a rooted phone, an
 unregistered dev build), the app says so plainly instead of pretending, keeps working on-device,
 and 🔒 Private mode guarantees the cloud is never used.
@@ -453,9 +453,9 @@ are the record.
 | Requirement (rules §6) | Where |
 |---|---|
 | Built with the required tools; Firebase AI Logic called at runtime | `src/ai/engine.web.ts` (`getAI`, `getGenerativeModel`, `InferenceMode`), `modules/nano-bridge/android/src/main/java/expo/modules/nanobridge/NanoBridgeModule.kt` (`com.google.firebase.ai`) — both are the app's real request path, not a README mention |
-| Text description: how Firebase AI Logic is used, features, value proposition | §2 of this file; "How it uses Firebase AI Logic" in `README.md` |
+| Text description: how Firebase AI Logic is used, features, value proposition | §2 of this file; "How it uses Firebase AI Logic" in `README.md`, with details in `docs/HOW-IT-WORKS.md` |
 | Public repo, open-source license detectable at the top | Public; `LICENSE` (Apache-2.0) is detected by GitHub and shown in the About section |
-| Repo contains everything needed to run it, with instructions | `README.md` → Setup; `.env.example`; `package.json` scripts |
+| Repo contains everything needed to run it, with instructions | `README.md` → Build it yourself, with the full steps in `docs/DEVELOPMENT.md`; `.env.example`; `package.json` scripts |
 | Demonstration video ≤ 3 min, public on YouTube, English | §3 script (2:50 target). **Human step:** record, upload, paste the link into the Devpost form |
 | URL to the project for judging and testing | The Android APK on the [latest release](https://github.com/JorgeOchoaReyes/von_mini/releases/latest). For a web URL, **human step:** `npm run deploy:web` builds the web app and deploys it to Firebase Hosting (see "Hosting" below); paste the hosted URL into the form |
 | No production keys, secrets, or PII in the repo/form/instructions | `.env.local` and `google-services.json` are git-ignored and never committed (verified with `git check-ignore`); no key values appear in any doc, screenshot, or the PR |
