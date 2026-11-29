@@ -16,6 +16,7 @@ import { ProgressBar } from '../../ui/motion';
 import { stroke, MAX_WIDTH, radius, setSchemePref, space, type, useSchemePref, useTheme, type SchemePref } from '../../ui/theme';
 import { rcRemoteString, useRemoteConfig } from '../../remote/remoteConfig';
 import { UpdatesCard } from '../../ui/UpdatesCard';
+import { UsageCard } from '../../ui/UsageCard';
 import { ModelSettingsCard } from '../../ui/ModelSettingsCard';
 import { VoiceSettingsCard } from '../../ui/VoiceSettingsCard';
 import { NotificationsCard } from '../../ui/NotificationsCard';
@@ -107,6 +108,8 @@ export default function Settings() {
             </Text>
           </Card>
         )}
+
+        <UsageCard theme={theme} />
 
         <Card theme={theme} style={{ gap: space(4) }}>
           <Text style={[type.headline, { color: theme.text }]}>How inference is routed</Text>
@@ -204,7 +207,7 @@ export default function Settings() {
             theme={theme}
           />
           {onDevice && (
-            <Row icon="pricetag-outline" title="No paid services" body="On-device inference costs nothing, so the app has no usage limits." theme={theme} />
+            <Row icon="pricetag-outline" title="On-device AI is unlimited" body="On-device inference costs nothing, so only cloud requests count toward the daily allowance." theme={theme} />
           )}
         </Card>
 
