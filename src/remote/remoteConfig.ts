@@ -8,12 +8,14 @@
  *
  *   cloud_model        Gemini model used when Firebase AI Logic runs in the cloud
  *   cloud_model_fallback  model to retry on when cloud_model's quota is used up
+ *   html_model         Gemini model that writes apps and games as HTML (code needs a stronger model)
  *   build_mode         how new apps are designed: prefer_in_cloud (default) or prefer_on_device
  *   spec_rules_extra   extra design rules appended to the app-designer prompt
  *   voice_input        "false" hides speech input (a kill switch if recognition misbehaves)
  *   sharing            "false" hides app sharing
  *   build_as_code      "false" keeps new apps as blocks only (a kill switch for HTML apps)
  */
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
 
 import { cloudModel } from '../config';
@@ -23,6 +25,8 @@ export const RC_DEFAULTS = {
   cloud_model: cloudModel,
   // Used when cloud_model's quota is exhausted (each model has its own free-tier daily quota).
   cloud_model_fallback: 'gemini-3.8-flash',
+  // Writing a whole app or game in code is the hardest job: it gets a stronger model than chat.
+  html_model: 'gemini-3.8-flash',
   build_mode: 'prefer_in_cloud',
   spec_rules_extra: '',
   voice_input: 'true',
@@ -37,7 +41,38 @@ let status: 'defaults' | 'remote' | 'cached' = 'defaults';
 let version = 0;
 const listeners = new Set<() => void>();
 
-export const rcString = (k: RcKey): string => values[k] ?? RC_DEFAULTS[k];
+/**
+ * Models chosen on this phone in Settings (Models). They win over Remote Config for this phone only;
+ * "Default" removes the choice so the Remote Config value applies again.
+ */
+export type ModelKey = 'cloud_model' | 'html_model';
+const OVERRIDES_KEY = 'vm:model-overrides';
+let overrides: Partial<Record<ModelKey, string>> = {};
+AsyncStorage.getItem(OVERRIDES_KEY)
+  .then((raw) => {
+    const v = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    for (const k of ['cloud_model', 'html_model'] as ModelKey[]) if (typeof v[k] === 'string' && v[k]) overrides[k] = v[k] as string;
+    version++;
+    listeners.forEach((l) => l());
+  })
+  .catch(() => undefined);
+
+/** The model chosen on this phone for `k`, if any. */
+export const modelOverride = (k: ModelKey): string | undefined => overrides[k];
+/** The value Remote Config (or the bundled default) gives, ignoring a choice on this phone. */
+export const rcRemoteString = (k: RcKey): string => values[k] ?? RC_DEFAULTS[k];
+
+/** Chooses a model on this phone; `undefined` goes back to the Remote Config value. */
+export function setModelOverride(k: ModelKey, model: string | undefined) {
+  overrides = { ...overrides };
+  if (model) overrides[k] = model;
+  else delete overrides[k];
+  void AsyncStorage.setItem(OVERRIDES_KEY, JSON.stringify(overrides)).catch(() => undefined);
+  version++;
+  listeners.forEach((l) => l());
+}
+
+export const rcString = (k: RcKey): string => (k === 'cloud_model' || k === 'html_model' ? overrides[k] : undefined) ?? rcRemoteString(k);
 export const rcBool = (k: RcKey): boolean => rcString(k).trim().toLowerCase() !== 'false';
 
 /** Where the current values came from, for the Settings screen. */

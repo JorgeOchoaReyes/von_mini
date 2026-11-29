@@ -1,6 +1,9 @@
 package expo.modules.nanobridge
 
+import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
+import android.util.Log
 import android.content.pm.ApplicationInfo
 import androidx.core.content.ContextCompat
 import com.google.firebase.FirebaseApp
@@ -15,7 +18,9 @@ import com.google.firebase.ai.OnDeviceModelStatus
 import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.ai.type.PublicPreviewAPI
 import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.remoteconfig.FirebaseRemoteConfig
 import com.google.firebase.remoteconfig.FirebaseRemoteConfigSettings
@@ -24,7 +29,16 @@ import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderF
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.tasks.await
+
+
+/** Where a native crash's stack trace is kept for the next launch (see takeNativeCrash). */
+private const val CRASH_PREFS = "vm_native_crash"
+/** How often a stream sends what is new (fewer, smaller events than one per chunk). */
+private const val STREAM_EVENT_MS = 120L
+@Volatile private var crashRecorderInstalled = false
 
 /**
  * Bridges Firebase AI Logic's Android SDK (hybrid inference) to JavaScript.
@@ -40,12 +54,25 @@ import kotlinx.coroutines.tasks.await
 @OptIn(PublicPreviewAPI::class)
 class NanoBridgeModule : Module() {
   private var firebaseReady = false
-  private val models = mutableMapOf<String, GenerativeModel>()
+  // Read from several threads at once (status checks while a request starts): must be thread-safe.
+  private val models = ConcurrentHashMap<String, GenerativeModel>()
 
   override fun definition() = ModuleDefinition {
     Name("NanoBridge")
 
     Events("onDownloadProgress", "onStreamChunk")
+
+    // A native crash otherwise leaves no trace the app can show. Keep its stack trace, so the next
+    // launch can say exactly what failed (see takeNativeCrash and src/diagnostics/crashNotes.ts).
+    OnCreate { installCrashRecorder() }
+
+    /** The last native crash's stack trace, once (then forgotten), or null. */
+    Function("takeNativeCrash") {
+      val prefs = appContext.reactContext?.getSharedPreferences(CRASH_PREFS, Context.MODE_PRIVATE) ?: return@Function null
+      val last = prefs.getString("last", null)
+      prefs.edit().remove("last").apply()
+      last
+    }
 
     /**
      * Starts the foreground service that keeps the app alive while a build or edit runs, so it
@@ -138,47 +165,76 @@ class NanoBridgeModule : Module() {
     /** Runs one prompt with the requested inference mode. */
     AsyncFunction("generate") Coroutine {
         prompt: String, cloudModel: String, mode: String, system: String?, json: Boolean, modelOption: String ->
-      val response = model(cloudModel, mode, system, json, modelOption).generateContent(prompt)
+      val response = try {
+        model(cloudModel, mode, system, json, modelOption).generateContent(prompt)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        // An Error (not just an Exception) must fail this request, never the whole app.
+        throw Exception(e.message ?: e.javaClass.simpleName, e)
+      }
       mapOf(
         "text" to (response.text ?: ""),
         "source" to if (response.inferenceSource == InferenceSource.ON_DEVICE) "on_device" else "in_cloud",
       )
     }
 
+    /** True: streams send only the new text (`delta`), not the whole text so far. */
+    Function("streamsDeltas") { true }
+
     /**
-     * Streams one prompt. Each chunk is sent as an `onStreamChunk` event tagged with `streamId`
-     * so several streams can be in flight at once; the JS side assembles them.
+     * Streams one prompt. Chunks are sent as `onStreamChunk` events tagged with `streamId`, so
+     * several streams can be in flight at once. Each event carries only the text that is new since
+     * the last one (`delta`), at most every [STREAM_EVENT_MS]: sending the whole text so far with
+     * every chunk made hundreds of ever-larger copies of a big app, which backed up in memory and
+     * ran the app out of it.
      */
     AsyncFunction("streamGenerate") Coroutine {
         prompt: String, cloudModel: String, mode: String, system: String?, json: Boolean, modelOption: String, streamId: String ->
-      var last = ""
+      val all = StringBuilder()
+      val pending = StringBuilder()
+      var lastSent = 0L
+      var source = "in_cloud"
+      fun flush(done: Boolean, error: String? = null) {
+        val event = mutableMapOf<String, Any?>(
+          "streamId" to streamId,
+          "text" to pending.toString(),
+          "delta" to true,
+          "done" to done,
+          "source" to source,
+        )
+        if (done) event["error"] = error
+        pending.setLength(0)
+        lastSent = SystemClock.uptimeMillis()
+        sendEvent("onStreamChunk", event)
+      }
       try {
         model(cloudModel, mode, system, json, modelOption).generateContentStream(prompt).collect { response ->
           val piece = response.text ?: ""
-          if (piece.isNotEmpty()) {
-            // Some SDK versions emit cumulative text and others emit deltas; normalise to cumulative.
-            last = if (piece.startsWith(last)) piece else last + piece
-            sendEvent(
-              "onStreamChunk",
-              mapOf(
-                "streamId" to streamId,
-                "text" to last,
-                "done" to false,
-                "source" to if (response.inferenceSource == InferenceSource.ON_DEVICE) "on_device" else "in_cloud",
-              ),
-            )
-          }
+          if (piece.isEmpty()) return@collect
+          source = if (response.inferenceSource == InferenceSource.ON_DEVICE) "on_device" else "in_cloud"
+          // Some SDK versions emit cumulative text and others deltas: keep only what's new.
+          val cumulative = all.isNotEmpty() && piece.length > all.length && piece.regionMatches(0, all.toString(), 0, all.length)
+          val fresh = if (cumulative) piece.substring(all.length) else piece
+          all.append(fresh)
+          pending.append(fresh)
+          if (SystemClock.uptimeMillis() - lastSent >= STREAM_EVENT_MS) flush(false)
         }
-        sendEvent("onStreamChunk", mapOf("streamId" to streamId, "text" to last, "done" to true, "error" to null))
-      } catch (e: Exception) {
-        sendEvent(
-          "onStreamChunk",
-          mapOf("streamId" to streamId, "text" to last, "done" to true, "error" to (e.message ?: "stream failed")),
-        )
+        flush(true)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        // Any Throwable (an Error too): end this stream with a message, never crash the app.
+        Log.e("NanoBridge", "stream failed", e)
+        try {
+          flush(true, e.message ?: e.javaClass.simpleName)
+        } catch (_: Throwable) {
+        }
       }
     }
   }
 
+  @Synchronized
   private fun ensureFirebase() {
     if (firebaseReady) return
     val context = appContext.reactContext ?: throw IllegalStateException("React context is not ready")
@@ -198,6 +254,23 @@ class NanoBridgeModule : Module() {
     firebaseReady = true
   }
 
+  private fun installCrashRecorder() {
+    if (crashRecorderInstalled) return
+    val context = appContext.reactContext?.applicationContext ?: return
+    crashRecorderInstalled = true
+    val previous = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+      try {
+        context.getSharedPreferences(CRASH_PREFS, Context.MODE_PRIVATE).edit()
+          .putString("last", "${error.javaClass.name} on ${thread.name}: ${Log.getStackTraceString(error)}".take(4000))
+          .commit()
+      } catch (_: Throwable) {
+      }
+      previous?.uncaughtException(thread, error)
+    }
+  }
+
+  @Synchronized
   private fun model(
     cloudModel: String,
     mode: String,
@@ -208,11 +281,15 @@ class NanoBridgeModule : Module() {
     val key = listOf(cloudModel, mode, system.orEmpty(), json.toString(), modelOption).joinToString("\u0000")
     return models.getOrPut(key) {
       ensureFirebase()
+      val html = isHtmlWriter(system)
       FirebaseAI.getInstance(backend = GenerativeBackend.googleAI()).generativeModel(
         modelName = cloudModel,
         generationConfig = generationConfig {
           if (json) responseMimeType = "application/json"
-          maxOutputTokens = maxOutputTokensFor(mode, json)
+          maxOutputTokens = if (html) HTML_MAX_OUTPUT_TOKENS else maxOutputTokensFor(mode, json)
+          // Writing an app's code: think briefly, then write. Its thinking counts against the same
+          // output limit, and long deliberation is what made big games slow or cut off.
+          if (html && !cloudModel.contains("lite")) thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
         },
         systemInstruction = system?.let { content { text(it) } },
         onDeviceConfig = OnDeviceConfig(mode = inferenceMode(mode), modelOption = modelOptionOf(modelOption)),
@@ -221,10 +298,20 @@ class NanoBridgeModule : Module() {
   }
 
   /**
+   * Whether this model writes a whole HTML app, recognised by its system prompt (HTML_SYSTEM and
+   * HTML_PATCH_SYSTEM in src/ai/prompts.ts both start with this). Keeps the native signatures as
+   * they are.
+   */
+  private fun isHtmlWriter(system: String?): Boolean =
+    system?.startsWith("You write one self-contained mobile-first HTML file") == true
+
+  /**
    * Caps cloud output so one request can't run up the bill. Keep in sync with
    * `maxOutputTokensFor` in src/ai/engine.web.ts. Derived from the existing arguments so the
    * native signatures (and over-the-air JS compatibility) stay unchanged.
    */
+  private val HTML_MAX_OUTPUT_TOKENS = 32_768 // a whole custom HTML app; keep in sync with engine.web.ts
+
   private fun maxOutputTokensFor(mode: String, json: Boolean): Int = when {
     mode == "only_in_cloud" -> 16_384 // a whole custom HTML app
     json -> 4_096 // an app spec or an edit

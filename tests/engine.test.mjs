@@ -101,3 +101,37 @@ test('a vague request gets no custom code', async () => {
   for (const r of ['app', 'an app', 'something', 'help!']) assert.ok(isVagueRequest(r), r);
   for (const r of ['a pomodoro timer', 'app for my habits', 'chess']) assert.ok(!isVagueRequest(r), r);
 });
+
+test('a custom app cut off by the output limit is recognised as incomplete', async () => {
+  const { isCompleteHtml } = await import('../src/ai/htmlSafety.ts');
+  assert.equal(isCompleteHtml('<!doctype html><html><body><script>go()</script></body></html>'), true);
+  assert.equal(isCompleteHtml('<!doctype html><html><body><script>function go(){ for (let i = 0; i <'), false);
+  assert.equal(isCompleteHtml('<!doctype html><html><body><script>a()</script><script>b()</body></html>'), false);
+});
+
+test('edit blocks change only what they target, and refuse when they do not fit', async () => {
+  const { applyPatches } = await import('../src/ai/htmlSafety.ts');
+  const html = '<!doctype html><html><body>\n  <button id="go">Start</button>\n  <script>\n    let turn = "you";\n  </script>\n</body></html>';
+  const ok = applyPatches(html, '<<<<<<< SEARCH\n  <button id="go">Start</button>\n=======\n  <button id="go">Go</button>\n>>>>>>> REPLACE');
+  assert.ok(ok.includes('>Go</button>') && ok.includes('let turn'));
+  // Indentation differences still match.
+  const loose = applyPatches(html, '<<<<<<< SEARCH\nlet turn = "you";\n=======\n    let turn = "ai";\n>>>>>>> REPLACE');
+  assert.ok(loose.includes('let turn = "ai"'));
+  // A block that matches nothing (or several places) means: write the whole file instead.
+  assert.equal(applyPatches(html, '<<<<<<< SEARCH\nnot in the file\n=======\nx\n>>>>>>> REPLACE'), null);
+  assert.equal(applyPatches(html, 'no blocks here'), null);
+});
+
+test('a continuation joins without repeating what was already written', async () => {
+  const { joinContinuation } = await import('../src/ai/htmlSafety.ts');
+  assert.equal(joinContinuation('function draw() { ctx.fillRect(0, 0, w, h);', 'ctx.fillRect(0, 0, w, h); }\n</script></body></html>'), 'function draw() { ctx.fillRect(0, 0, w, h); }\n</script></body></html>');
+  assert.equal(joinContinuation('abc', 'def'), 'abcdef');
+});
+
+test('the native code-writer check matches the HTML prompts (bigger limit, brief thinking)', async () => {
+  const { HTML_SYSTEM, HTML_PATCH_SYSTEM } = await import('../src/ai/prompts.ts');
+  const { readFileSync } = await import('node:fs');
+  const kt = readFileSync(new URL('../modules/nano-bridge/android/src/main/java/expo/modules/nanobridge/NanoBridgeModule.kt', import.meta.url), 'utf8');
+  const marker = kt.match(/system\?\.startsWith\("([^"]+)"\)/)[1];
+  assert.ok(HTML_SYSTEM.startsWith(marker) && HTML_PATCH_SYSTEM.startsWith(marker));
+});

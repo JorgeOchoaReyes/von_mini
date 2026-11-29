@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -17,7 +19,10 @@ import { FadeUp } from '../ui/motion';
 import { alpha, stroke, MAX_WIDTH, radius, space, type, useTheme, type Theme } from '../ui/theme';
 import { MicButton } from '../voice/MicButton';
 import { speak, stopSpeaking } from '../voice/tts';
-import { canStop, chatSteps, isBusy, sendMessage, stopMessage, undoEdit, useChatVersion } from './chatJobs';
+import { clockTime, replyTime } from '../ui/time';
+import { canStopCustom, customProgress, customStartedAt, htmlSteps, isFixing, isWriting, stopCustom, useCustomJobsVersion } from './customJobs';
+import { useStickToBottom } from '../ui/useStickToBottom';
+import { canStop, chatSteps, clearChat, isBusy, sendMessage, stopMessage, undoEdit, useChatVersion } from './chatJobs';
 
 const SUGGESTIONS: { label: string; icon: IconName }[] = [
   { label: 'What does this app do?', icon: 'help-circle-outline' },
@@ -111,7 +116,17 @@ export function ChatPanel({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
   const scroll = useRef<ScrollViewInstance>(null);
+  const stick = useStickToBottom(scroll);
   const busy = isBusy(appId);
+  useCustomJobsVersion();
+  const agentWorking = isWriting(appId);
+  // A live clock on the step while it works.
+  const [, setNow] = useState(0);
+  useEffect(() => {
+    if (!agentWorking) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [agentWorking]);
   const steps = chatSteps(appId);
   const chips = useMemo(() => quickEdits(spec), [spec]);
 
@@ -151,15 +166,40 @@ export function ChatPanel({
 
   const local = ai.privateMode || !ai.online;
 
+  /** Deletes this app's chat after asking. Versions stay in History. */
+  const askClear = () => {
+    const body = 'The messages are deleted. Every change stays in History, so you can still put any version back.';
+    if (Platform.OS === 'web') {
+      if (window.confirm(`Delete this chat?\n\n${body}`)) void clearChat(appId);
+      return;
+    }
+    Alert.alert('Delete this chat?', body, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => void clearChat(appId) },
+    ]);
+  };
+
   return (
     // The app screen lifts its content above the keyboard (useKeyboardInset), so no avoiding view here.
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
       <ScrollView
         ref={scroll}
         contentContainerStyle={styles.list}
-        onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
+        {...stick}
         keyboardShouldPersistTaps="handled"
       >
+        {messages.length > 0 && !busy && !agentWorking && (
+          <Pressable
+            onPress={askClear}
+            hitSlop={8}
+            style={[styles.row, styles.clear]}
+            accessibilityRole="button"
+            accessibilityLabel="Clear chat"
+          >
+            <Icon name="trash-outline" size={14} color={theme.subtle} />
+            <Text style={[type.caption, { color: theme.subtle }]}>Clear chat</Text>
+          </Pressable>
+        )}
         {messages.length === 0 && (
           <View style={styles.intro}>
             <View style={[styles.introIcon, { backgroundColor: theme.accentSoft }]}>
@@ -184,7 +224,7 @@ export function ChatPanel({
           </View>
         )}
 
-        {messages.map((m) => {
+        {messages.map((m, idx) => {
           if (m.role === 'user') {
             return (
               <FadeUp key={m.id} distance={8} style={styles.mine}>
@@ -193,9 +233,12 @@ export function ChatPanel({
                     {m.text}
                   </Text>
                 </SpeechBubble>
+                <Text style={[type.caption, styles.time, { color: theme.subtle, textAlign: 'right' }]}>{clockTime(m.at)}</Text>
               </FadeUp>
             );
           }
+          // The message this reply answers, to show how long it took.
+          const askedAt = messages.slice(0, idx).reverse().find((x) => x.role === 'user')?.at;
           const isEdit = m.kind === 'edit';
           const isError = m.kind === 'error';
           return (
@@ -251,11 +294,40 @@ export function ChatPanel({
                     )}
                   </View>
                 )}
+                <Text style={[type.caption, { color: theme.subtle }]}>
+                  {replyTime(m.at, askedAt)}
+                  {m.stats ? ` · code: ${m.stats}` : ''}
+                </Text>
                 </View>
               </SpeechBubble>
             </FadeUp>
           );
         })}
+
+        {/* Work on this app that the chat didn't start (a self-repair, a build or update from the App
+            tab) is shown here too, with its steps and a Stop. */}
+        {!busy && agentWorking && (
+          <View style={styles.theirsRow}>
+            <Avatar emoji={spec.emoji} theme={theme} />
+            <SpeechBubble theme={theme} side="left" fill={theme.surface} style={styles.theirs}>
+              <View style={{ gap: space(2) }}>
+                <Text style={[type.label, { color: theme.text }]}>
+                  {isFixing(appId) ? 'Fixing a problem in this app' : 'Working on this app'}
+                </Text>
+                <StepList
+                  steps={htmlSteps(customProgress(appId), isFixing(appId) ? 'fix' : 'update', customStartedAt(appId))}
+                  theme={theme}
+                />
+                {canStopCustom(appId) && (
+                  <Pressable onPress={() => stopCustom(appId)} hitSlop={6} style={styles.row} accessibilityRole="button">
+                    <Icon name="stop-circle-outline" size={14} color={theme.muted} />
+                    <Text style={[type.label, { color: theme.muted }]}>Stop</Text>
+                  </Pressable>
+                )}
+              </View>
+            </SpeechBubble>
+          </View>
+        )}
 
         {busy && (
           <View style={styles.theirsRow}>
@@ -326,8 +398,10 @@ const styles = StyleSheet.create({
   introIcon: { width: 64, height: 64, borderRadius: radius.lg, alignItems: 'center', justifyContent: 'center' },
   suggestions: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2), justifyContent: 'center', marginTop: space(2) },
   row: { flexDirection: 'row', alignItems: 'center', gap: space(2) },
+  clear: { alignSelf: 'flex-end', gap: space(1), paddingVertical: space(1) },
   bubble: { maxWidth: '82%', borderRadius: radius.lg, paddingHorizontal: space(4), paddingVertical: space(3), gap: space(2) },
   mine: { alignSelf: 'flex-end', maxWidth: '86%' },
+  time: { marginTop: 2, marginRight: space(2) },
   theirsRow: { flexDirection: 'row', alignItems: 'flex-end', gap: space(2) },
   theirs: { flexShrink: 1 },
   avatar: { width: 28, height: 28, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },

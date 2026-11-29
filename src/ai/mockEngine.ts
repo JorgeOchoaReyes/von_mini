@@ -6,6 +6,7 @@
  * exercised on a machine that has no Gemini Nano (for example CI, or a Linux VM used to take
  * screenshots for the submission). It answers with the same shapes the real engine returns.
  */
+import { rcString } from '../remote/remoteConfig';
 import type { AIEngine, DeviceStatus, GenerateChunk, GenerateOptions, GenerateResult } from './types';
 
 export const mockEnabled = __DEV__ && process.env.EXPO_PUBLIC_MOCK_ENGINE === 'true';
@@ -324,6 +325,32 @@ export const mockEngine: AIEngine = {
     countCall();
     deviceCheck(options);
     if (prompt.includes('mock-fail')) throw new Error('The AI could not be reached (mock failure).');
+    const html = options.system?.includes('self-contained mobile-first HTML');
+    const limit = new Error('Content generation stopped. Reason: MAX_TOKENS');
+    // The output limit, the way Android reports it: the strong model spends it all thinking.
+    if (html && prompt.includes('mock-thinkall') && options.model && options.model !== rcString('cloud_model')) throw limit;
+    // Or the file is cut off part-way and must be continued.
+    if (html && prompt.includes('mock-cutoff')) {
+      const all = respond(prompt.replace(/mock-cutoff/g, ''), options);
+      if (prompt.includes('cut off by the length limit')) {
+        yield { text: all.slice(all.indexOf('<div class="vm-muted" id="opens">')), source: 'in_cloud' };
+        return;
+      }
+      yield { text: all.slice(0, all.indexOf('<div class="vm-muted" id="opens">')), source: 'in_cloud' };
+      throw limit;
+    }
+    // A big app (~150 KB, many comments), streamed in many chunks the way a long game arrives.
+    if (html && prompt.includes('mock-big')) {
+      const body = Array.from({ length: 1500 }, (_, i) => `<!-- row ${i} --><div class="vm-muted" data-i="${i}">Lane ${i} of the long road</div>`).join('\n');
+      const big = respond(prompt.replace(/mock-big/g, ''), options).replace('</body>', `${body}\n</body>`);
+      const step = Math.max(200, Math.round(big.length / 600));
+      for (let i = step; i < big.length; i += step) {
+        await sleep(2);
+        yield { text: big.slice(0, i), source: 'in_cloud' };
+      }
+      yield { text: big, source: 'in_cloud' };
+      return;
+    }
     const full = respond(prompt, options);
     // Emit a few characters at a time, paced like a small on-device model (a couple of seconds
     // end to end), so the streaming UI is exercised realistically rather than flashing past.
@@ -360,6 +387,19 @@ const MOCK_HTML = `<!doctype html><html><head><meta name="viewport" content="wid
 const n=+(localStorage.getItem('opens')||0)+1;localStorage.setItem('opens',n);document.getElementById('opens').textContent='Opened '+n+' times';
 document.getElementById('tap').onclick=()=>{s++;document.getElementById('score').textContent=s;if(s===3)alert('Nice streak!');if(s>b){b=s;document.getElementById('best').textContent=b;vonmini.store.set('best',b)}};</script></body></html>`;
 
+/** An endless game that saves every frame and throws every frame (asked for with "mock-flood"). */
+const MOCK_FLOOD_HTML = `<!doctype html><html><head></head><body><div class="vm-hero"><div class="vm-title">Flood Run</div></div>
+<div class="vm-card">Frame <span id="f">0</span> · saved <span id="s">-</span></div>
+<script>let f=0;vonmini.store.get('state').then(v=>{document.getElementById('s').textContent=v?v.f:'none'});
+function loop(){f++;document.getElementById('f').textContent=f;vonmini.store.set('state',{f:f,rows:new Array(50).fill(f)});requestAnimationFrame(loop);if(location.hash==='#err'||window.__vmErrFlood)undefinedThing.go();}
+requestAnimationFrame(loop);</script></body></html>`;
+
+/** An endless game that adds a row every frame and never removes any ("mock-grow"). */
+const MOCK_GROW_HTML = `<!doctype html><html><head></head><body><div class="vm-hero"><div class="vm-title">Grow Road</div></div>
+<div id="road"></div><script>const road=document.getElementById('road');
+function loop(){for(let i=0;i<20;i++){const d=document.createElement('div');d.textContent='lane';road.appendChild(d);}requestAnimationFrame(loop);}
+requestAnimationFrame(loop);</script></body></html>`;
+
 /** An app whose button throws, to exercise the self-repair (asked for with "buggy" in tests). */
 const MOCK_BUGGY_HTML = `<!doctype html><html><head></head><body><div class="vm-hero"><div class="vm-title">Buggy Dice</div></div>
 <button id="roll" class="vm-btn vm-btn-block">Roll</button><script>document.getElementById('roll').addEventListener('click',()=>{rollTheDice()});</script></body></html>`;
@@ -369,7 +409,11 @@ function respond(prompt: string, options: GenerateOptions): string {
     const repair = prompt.includes('throws these errors');
     // A chat edit shows what it applied, so tests can see the app really changed.
     const asked = prompt.match(/asked for this change to their app: "([^"]+)"/)?.[1];
-    const html = !repair && /buggy/i.test(prompt) ? MOCK_BUGGY_HTML : MOCK_HTML;
+    // Edits answer with an edit block, like the real model is asked to.
+    if (asked && prompt.includes('>>>>>>> REPLACE')) {
+      return `<<<<<<< SEARCH\n</body>\n=======\n<div class="vm-card">Change applied: ${asked}</div></body>\n>>>>>>> REPLACE`;
+    }
+    const html = !repair && /mock-grow/.test(prompt) ? MOCK_GROW_HTML : !repair && /mock-flood/.test(prompt) ? MOCK_FLOOD_HTML.replace('window.__vmErrFlood', /mock-flood-err/.test(prompt) ? 'true' : 'false') : !repair && /buggy/i.test(prompt) ? MOCK_BUGGY_HTML : MOCK_HTML;
     return '```html\n' + (asked ? html.replace('</body>', `<div class="vm-card">Change applied: ${asked}</div></body>`) : html) + '\n```';
   }
   if (options.system?.includes('{"reply":string')) return chatTurn(prompt);

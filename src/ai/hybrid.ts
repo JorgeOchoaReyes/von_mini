@@ -19,7 +19,7 @@ import { parseChatTurn } from './chatTurn';
 import { appSpecJsonSchema, type AppSpec } from '../spec/types';
 import { rcString } from '../remote/remoteConfig';
 import { engine, isQuotaError, retryAfterMs } from './engineSelect';
-import { cleanCustomHtml } from './htmlSafety';
+import { applyPatches, cleanCustomHtml, isCompleteHtml, joinContinuation } from './htmlSafety';
 import { DailyLimitError, reserveCloudRequest } from '../usage/cloudQuota';
 import { chartDaysAsked, isVagueRequest } from './requestRules';
 import {
@@ -27,7 +27,9 @@ import {
   CHAT_TURN_RULES,
   chatTurnJsonSchema,
   chatTurnPrompt,
+  HTML_PATCH_SYSTEM,
   HTML_SYSTEM,
+  PATCH_FORMAT,
   SPEC_SYSTEM,
   editSpecPrompt,
   htmlPrompt,
@@ -250,6 +252,13 @@ async function* withTimeouts<T>(source: AsyncIterable<T>, firstMs: number, idleM
   }
 }
 
+/** Writing a whole HTML app: the model may think a while before the first line, then code flows. */
+const HTML_FIRST_MS = 150_000;
+/** No new code for this long while writing means the connection died. */
+const HTML_IDLE_MS = 45_000;
+/** Without streaming, how long the whole app may take. */
+const HTML_MS = 10 * 60_000;
+
 /** How long a single non-streamed request may take before we stop waiting for it. */
 export const REQUEST_MS = 60_000;
 
@@ -355,8 +364,10 @@ async function withDeviceFallback<T>(
       onEvent({ type: 'fallback' });
       return run('only_on_device');
     }
-    if (isQuotaError(e)) throw explainCloudError(e);
+    // Refused on purpose (quota, App Check) isn't "busy": say what it really is.
+    if (isQuotaError(e) || isAppCheckRejection(e)) throw explainCloudError(e);
     if (isCloudUnavailable(e)) {
+      console.warn('Cloud unavailable:', (e instanceof Error ? e.message : String(e)).slice(0, 400));
       throw new UnreachableError(
         e instanceof StalledError
           ? 'Gemini in the cloud didn’t answer in time, and this device has no on-device model to fall back to. Try again in a minute.'
@@ -568,6 +579,14 @@ export async function chatAboutApp(
     const { code: _gone, ...blocks } = spec;
     return { kind: 'edit', spec: blocks, changes: describeChanges(spec, blocks), reply: 'Back to the simpler version.', source: 'on_device' };
   }
+  // An app built in code is its HTML; the JSON is only its plan, which the chat model sees. It
+  // can't tell why "the road stops appearing after a few jumps", so it would answer that it doesn't
+  // understand. Anything that isn't a question goes straight to the code, in the user's words.
+  if (spec.code && !IS_QUESTION.test(message)) {
+    // The recent chat goes along, so a follow-up ("no, the legs too", "yes, do that") makes sense.
+    const next = { ...spec, code: withLatestChange(spec.code, message, history) };
+    return { kind: 'edit', spec: next, changes: describeChanges(spec, next), reply: 'Updating the app.', source: 'in_cloud' };
+  }
   const prompt = chatTurnPrompt(JSON.stringify(spec), history.slice(-6), message);
   // One chat turn is one request from the allowance, however many follow-up asks it needs.
   const mode = await meterCloud(modeFor('edit', ctx), ctx);
@@ -623,7 +642,7 @@ export async function chatAboutApp(
   // would never show. Carry the ask into the brief so the code is rebuilt with it.
   // Also when the model replied but sent no app: a code app can still take any change in its code.
   if (spec.code && (turn.app ? turn.app.code === spec.code : !rejected.length && SAYS_DONE.test(turn.reply))) {
-    turn.app = { ...(turn.app ?? spec), code: withLatestChange(spec.code, message) };
+    turn.app = { ...(turn.app ?? spec), code: withLatestChange(spec.code, message, history) };
     changes = describeChanges(spec, turn.app);
   }
   if (turn.app && changes.length) return { kind: 'edit', spec: turn.app, changes, reply: turn.reply, source: turn.source };
@@ -638,6 +657,14 @@ export async function chatAboutApp(
       : (explainConnections(spec, message) ?? (rejected.length ? unsure : noChange));
   return { kind: 'answer', source: turn.source, text: reply };
 }
+
+/** The model stopped because it reached its output limit (reported as an error on Android). */
+export function isMaxTokens(e: unknown): boolean {
+  return /MAX_TOKENS|max.?output.?tokens|maximum.{0,20}tokens/i.test(e instanceof Error ? e.message : String(e));
+}
+
+/** A question about the app ("how do I score?", "what does the shield do"), not a change. */
+const IS_QUESTION = /\?\s*$|^\s*(what|how|why|when|where|who|which|does|do|is|are|should|explain)\b/i;
 
 /** "Go back to the blocks", "use the widgets again", "stop using code". */
 const BACK_TO_BLOCKS = /\b(back to|go back to|use|switch to|return to)\s+(the\s+)?(blocks?|built.?in|widgets?|original|normal|simple)( version| app)?\b|\b(stop using|remove|undo|drop)\s+(the\s+)?(code|custom)( version)?\b/i;
@@ -659,17 +686,126 @@ export async function runAction(prompt: string, ctx: RouteContext): Promise<Gene
   );
 }
 
-export async function buildCustomHtml(request: string, ctx: RouteContext, spec?: AppSpec, currentHtml?: string, errors?: string[]): Promise<string> {
+/** Where writing an app's code stands, for the steps shown while it works. */
+export type HtmlStage = 'reading' | 'planning' | 'coding' | 'shortening' | 'reconnecting';
+export type HtmlProgress = { stage: HtmlStage; lines: number };
+
+export async function buildCustomHtml(
+  request: string,
+  ctx: RouteContext,
+  spec?: AppSpec,
+  currentHtml?: string,
+  errors?: string[],
+  /** What's happening right now (and lines written), so the screen shows real steps. */
+  onProgress?: (p: HtmlProgress) => void,
+): Promise<string> {
   // The design may carry a brief for exactly what to write (see AppSpec.code).
   if (onDeviceOnly) throw new Error('Custom apps need the cloud, and this build runs in offline (on-device only) mode.');
   if (local(ctx)) throw new Error('Custom apps are written by Gemini in the cloud. Connect to the internet and turn off private mode.');
   await meterCloud('only_in_cloud', ctx, true);
-  const { text } = await engine.generate(htmlPrompt(request, spec && JSON.stringify({ ...spec, code: undefined }), spec?.code, currentHtml, errors), {
-    mode: 'only_in_cloud',
-    system: HTML_SYSTEM,
-  });
-  const fenced = text.match(/```(?:html)?\s*([\s\S]*?)```/i);
-  const html = (fenced ? fenced[1] : text).trim();
+  const prompt = htmlPrompt(request, spec && JSON.stringify({ ...spec, code: undefined }), spec?.code, currentHtml, errors);
+  const baseOpts = { mode: 'only_in_cloud' as const, model: rcString('html_model') };
+  /**
+   * Streams the code so every step is visible and a dead request is noticed within seconds (no new
+   * code for a while). It never gives up by itself: a dropped connection is started again, and the
+   * person decides when to stop.
+   */
+  const stream = async (p: string, first: HtmlStage, system: string = HTML_SYSTEM): Promise<string> => {
+    let opts = { ...baseOpts, system };
+    // Where streaming a long file is too costly (older Android builds), ask for it in one piece.
+    let streamWorks = engine.longStreams?.() ?? true;
+    let stage: HtmlStage = first;
+    onProgress?.({ stage, lines: 0 });
+    for (;;) {
+      let text = '';
+      try {
+        if (!streamWorks) {
+          onProgress?.({ stage: 'coding', lines: 0 });
+          return (await withDeadline(engine.generate(p, opts), HTML_MS)).text;
+        }
+        // (A MAX_TOKENS error below is handled in the catch: it means the output limit was hit.)
+        // Cheap on purpose: a big app streams hundreds of chunks, each with the whole text so far.
+        let lines = 1;
+        let counted = 0;
+        let coding = false;
+        for await (const chunk of withTimeouts(engine.stream(p, opts), HTML_FIRST_MS, HTML_IDLE_MS)) {
+          text = chunk.text;
+          // The file opens with its design (an HTML comment), then the code: look only at its start.
+          if (!coding) {
+            const head = text.slice(0, 12_000);
+            const open = head.indexOf('<!--');
+            coding = /<(style|body|script|div|main|canvas)\b/i.test(head) && (open < 0 || head.indexOf('-->', open) >= 0);
+          }
+          // Count only the new part's line breaks.
+          for (let i = counted; i < text.length; i++) if (text.charCodeAt(i) === 10) lines++;
+          counted = text.length;
+          if (stage !== 'shortening') stage = coding ? 'coding' : 'planning';
+          onProgress?.({ stage, lines: coding ? lines : 0 });
+        }
+        return text;
+      } catch (e) {
+        // The output limit was hit. With code already written, that's a cut-off file: keep it, and
+        // the caller continues from where it stopped. With nothing written, the model spent the whole
+        // limit thinking: write it once more with the everyday model, which barely thinks.
+        if (isMaxTokens(e)) {
+          if (text) return text;
+          const lighter = rcString('cloud_model');
+          if (opts.model === lighter) throw new Error('The app needed more room than Gemini allows in one answer. Try asking for a simpler version.');
+          console.warn('HTML model used its whole output limit thinking; retrying on', lighter);
+          opts = { ...opts, model: lighter };
+          onProgress?.({ stage: 'reading', lines: 0 });
+          continue;
+        }
+        if (!(e instanceof StalledError)) throw e;
+        // Nothing came back at all: streaming itself may not work here (seen on one Android phone),
+        // so ask without streaming. Otherwise the connection died mid-way: start again.
+        if (!text && streamWorks) streamWorks = false;
+        onProgress?.({ stage: 'reconnecting', lines: 0 });
+        if (stage !== 'shortening') stage = 'reading';
+      }
+    }
+  };
+  const extract = (text: string) => {
+    // From the document's start (any fence or remark before it is dropped)...
+    const start = text.search(/<!doctype html|<html[\s>]/i);
+    const fenced = text.match(/```(?:html)?\s*([\s\S]*?)(?:```|$)/i);
+    const out = (start >= 0 ? text.slice(start) : fenced ? fenced[1] : text).replace(/\n?```\s*$/, '').trim();
+    // Anything after the document (a closing remark) is dropped.
+    const end = out.search(/<\/html>\s*(?![\s\S]*<\/html>)/i);
+    return end >= 0 ? out.slice(0, end + 7) : out;
+  };
+  /** The whole file; if it's cut off by the output limit, it carries on from where it stopped. */
+  const writeWhole = async (p: string, first: HtmlStage) => {
+    let html = extract(await stream(p, first));
+    for (let more = 0; more < 2 && html && !isCompleteHtml(html); more++) {
+      const rest = await stream(
+        `${p}\n\nYour answer was cut off by the length limit. Here is how it ends:\n<<<END\n${html.slice(-1500)}\nEND>>>\nContinue the file exactly from where it stops. Output ONLY the rest (no repeat of what's above, no fences, no commentary), and finish it with </html>. Be compact.`,
+        'shortening',
+      );
+      html = extract(joinContinuation(html, rest.replace(/^```(?:html)?\s*/i, '')));
+    }
+    return html;
+  };
+  let html: string | null = null;
+  // A change or a fix to an existing app: only the lines that change, which takes seconds rather than
+  // rewriting the whole file. If the blocks don't fit the file, write it whole instead.
+  if (currentHtml) {
+    const reply = await stream(`${prompt}\n\n${PATCH_FORMAT}`, 'reading', HTML_PATCH_SYSTEM);
+    // Blocks that were cut off mid-way would apply only part of the change: write the file whole.
+    const whole = /<!doctype html/i.test(reply);
+    const finished = whole || />{5,}\s*REPLACE\s*(```)?\s*$/.test(reply.trim());
+    html = !finished ? null : whole ? extract(reply) : applyPatches(currentHtml, reply);
+    if (html && !isCompleteHtml(html)) html = null;
+  }
+  html ??= await writeWhole(prompt, 'reading');
+  // Still cut off: once more, written to be noticeably shorter.
+  if (!isCompleteHtml(html)) {
+    html = await writeWhole(
+      `${prompt}\n\nYour last answer was too long to fit. Write the whole file again, complete, in noticeably fewer lines: keep every feature, but use compact code (shared helpers, data tables instead of repeated code, short CSS).`,
+      'shortening',
+    );
+  }
   if (!/<html|<!doctype/i.test(html)) throw new Error('Gemini did not return an HTML document. Try again.');
+  if (!isCompleteHtml(html)) throw new Error('The app came out too long and was cut off. Try asking for a slightly simpler version.');
   return cleanCustomHtml(html);
 }

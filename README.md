@@ -23,7 +23,7 @@
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue" /></a>
 </p>
 
-Say or type what you need ("a calorie tracker that reminds me to log meals", "help me practice tough interview questions out loud"), and von mini builds a working app in seconds. The apps it builds run their AI **on your device with Gemini Nano**, keep everything **in your device's local storage**, and keep working **in airplane mode**.
+Say or type what you need ("a calorie tracker that reminds me to log meals", "help me practice tough interview questions out loud", "a chess game"), and von mini builds a working app in seconds, then writes a full custom version of it, games included. The apps it builds run their AI **on your device with Gemini Nano**, keep everything **in your device's local storage**, and keep working **in airplane mode**.
 
 It's built on **Firebase AI Logic hybrid inference**: Gemini in the cloud when it adds quality, Gemini Nano on the device whenever privacy, cost or connectivity matter, and an automatic switch between them when one isn't available.
 
@@ -43,18 +43,22 @@ It's built on **Firebase AI Logic hybrid inference**: Gemini in the cloud when i
 
 | | |
 |---|---|
-| 🪄 **Build an app from a sentence** | Typed or spoken. Gemini designs it in the cloud, or Gemini Nano on the phone when you're offline, the cloud is busy, or private mode is on. |
+| 🪄 **Build an app from a sentence** | Typed or spoken. Gemini designs it in the cloud, or Gemini Nano on the phone when you're offline, the cloud is busy, or private mode is on. A working version from ready-made blocks appears in seconds. |
+| 🧩 **Real apps and games, written as code** | Online, Gemini then writes the full app or game as one HTML file (a board game, an endless runner, a timer with its own rules), shown step by step with a live clock and line count. It runs sandboxed, and its own AI still runs on the device. |
+| 🕹️ **Arcade** | Eight built-in games (falling blocks, snake, a space shooter and more) with lives, levels and a high-score table. They work offline from the first launch. |
+| 💬 **Chat** | A Chat tab for talking to Gemini about anything, typed or spoken, saved on the device. |
 | 🎙️ **Talk to it** | The mic in the bottom bar works from anywhere: name an app to open it, or describe one to build it. Apps can hold spoken conversations (mock interviews, language practice) through speech-to-text → Gemini Nano → text-to-speech, all on the device. |
 | 🔔 **Reminders** | Apps can schedule daily notifications ("Log what you ate" at 8:00, 13:00 and 19:00). They're local notifications, so they work offline and nothing goes to a server. You also get a notification when a build finishes while you're in another app. |
-| ✏️ **Edit three ways** | Tap any block to change it, use a quick-edit chip, or describe the change. Every change gets a plain-words summary and a restorable version. |
-| 🔗 **Share** | Opt in to share an app's *design* (never your entries) as a link. Whoever opens it runs its AI on their own device. |
+| ✏️ **Edit three ways** | Tap any block to change it, use a quick-edit chip, or describe the change in the app's chat. Code apps are patched in place (only the lines that change), the chat remembers the conversation, and every change gets a plain-words summary and a restorable version. |
+| ⏹️ **Never stuck** | Builds and edits keep going when you switch apps, show every step, and can be stopped at any time. If a code app breaks while it runs, von mini sends the error back to Gemini and fixes it by itself. |
+| 🔗 **Share** | Opt in to share an app's *design* (never your entries) as a link or QR code. Whoever opens it runs its AI on their own device. |
 | 📦 **Nine ready-made apps** | Interview Coach, Mood Journal, Habit Tracker and more, on their own shelf next to the apps you make. |
 | 💥 **A comic-book look** | Ink outlines, flat pop colours on newsprint, Ben-Day halftone dots, speech balloons for chat, caption boxes for hints, Bangers lettering. Light (paper) and dark ("night comic") themes; pick System, Light or Dark in Settings. |
 | 🔒 **Local first** | Apps, entries, chats, versions and reminders live only on the device. Private mode keeps every AI request on the device too. |
 
 ## Install it
 
-- **Android:** download [**von-mini.apk**](https://github.com/JorgeOchoaReyes/von_mini/releases/latest/download/von-mini.apk) from the latest release, open it, and allow installing from that source when Android asks. On a phone with Gemini Nano (recent Pixel or Galaxy S, for example) on-device AI downloads automatically on Wi-Fi; on other phones AI runs in the cloud. Updates to the app's JavaScript arrive over the air; check them in Settings > App updates.
+- **Android:** download [**von-mini.apk**](https://github.com/JorgeOchoaReyes/von_mini/releases/latest/download/von-mini.apk) from the [latest release](https://github.com/JorgeOchoaReyes/von_mini/releases/latest), open it, and allow installing from that source when Android asks. On a phone with Gemini Nano (recent Pixel or Galaxy S, for example) on-device AI downloads automatically on Wi-Fi; on other phones AI runs in the cloud. Updates to the app's JavaScript arrive over the air; check them in Settings > App updates.
 - **Web:** run it locally (see [Setup](#setup)). Use desktop Chrome with built-in AI for on-device Gemini Nano.
 ### If something doesn't work
 
@@ -63,6 +67,7 @@ It's built on **Firebase AI Logic hybrid inference**: Gemini in the cloud when i
 | Settings says the phone **can't run Gemini Nano** | On-device AI needs a phone with Android's AICore (recent Pixel or Galaxy flagships, for example). An app can't install Nano on other phones. | Nothing: AI runs in the cloud and every feature still works. |
 | Settings says Nano **isn't downloaded yet** | Your phone supports it; the model (a few GB) comes from AICore. | It downloads automatically on Wi-Fi, or tap **Download Gemini Nano**. |
 | "This model is currently experiencing **high demand**" | Gemini in the cloud is overloaded. On a Nano phone, von mini switches to the device automatically. | Try again in a minute. The project owner can switch the cloud model in Remote Config (`cloud_model`). |
+| Every **reply voice** in Settings sounds the same | Android plays its default voice when the chosen one isn't downloaded yet, or when another speech engine (e.g. Samsung's) ignores the choice. The app can't tell which voices are installed. | In Android Settings > **Text-to-speech output**, choose **Speech Services by Google**, then its gear > **Install voice data** > English and download it. Voices can also start working on their own once Android finishes downloading them. |
 
 ## Why
 
@@ -80,10 +85,15 @@ Every AI call goes through Firebase AI Logic with an explicit **inference mode**
 
 | Task | Online | Offline / private mode |
 |---|---|---|
-| Build an app | `PREFER_IN_CLOUD`: Gemini designs it, Nano as fallback | `ONLY_ON_DEVICE`: Gemini Nano designs it |
-| Change an app | `PREFER_ON_DEVICE` | `ONLY_ON_DEVICE` |
-| AI features inside your apps | `PREFER_ON_DEVICE` | `ONLY_ON_DEVICE` |
-| "Make it custom ✨" (full HTML app) | `ONLY_IN_CLOUD` | not available |
+| Design an app (its blocks plan) | `PREFER_IN_CLOUD`: Gemini designs it, Nano as fallback | `ONLY_ON_DEVICE`: Gemini Nano designs it |
+| Write the app or game as code (HTML) | `ONLY_IN_CLOUD`, with a stronger model (`html_model`) | not available: the blocks version works on its own |
+| Change an app (chat) | `PREFER_ON_DEVICE`; code changes `ONLY_IN_CLOUD` | `ONLY_ON_DEVICE` (blocks) |
+| AI features inside your apps, code apps included | `PREFER_ON_DEVICE` | `ONLY_ON_DEVICE` |
+| Chat tab and spoken conversations | `PREFER_ON_DEVICE` | `ONLY_ON_DEVICE` |
+
+Each app can also pin its own AI features to **Auto**, **On-device** or **Cloud**. On a phone with
+no usable Nano, requests go straight to `ONLY_IN_CLOUD`, so they never wait on an on-device path
+that can't run.
 
 Each response reports its `inferenceSource`, and the UI shows it with a 📱 On-device or ☁️ Cloud badge, so the hybrid behaviour is visible.
 
@@ -95,7 +105,7 @@ Each response reports its `inferenceSource`, and the UI shows it with a 📱 On-
 
 | Product | What it does in von mini | Where |
 |---|---|---|
-| **Remote Config** | Tunes the product from the console without a release: the cloud model (`cloud_model`), whether new apps are designed `prefer_in_cloud` or `prefer_on_device` (`build_mode`), extra app-design rules (`spec_rules_extra`), and kill switches for voice input (`voice_input`) and sharing (`sharing`). Bundled defaults mean it behaves the same offline or before the first fetch; Settings shows whether live values are active. | Web: `firebase/remote-config`. Android: the native SDK in `modules/nano-bridge` (the JS SDK needs IndexedDB). [`src/remote/`](src/remote) |
+| **Remote Config** | Tunes the product from the console without a release: the cloud model (`cloud_model`, plus `cloud_model_fallback` when its quota runs out), the model that writes code apps (`html_model`), whether new apps also get a code version (`build_as_code`), whether new apps are designed `prefer_in_cloud` or `prefer_on_device` (`build_mode`), extra app-design rules (`spec_rules_extra`), and kill switches for voice input (`voice_input`) and sharing (`sharing`). Bundled defaults mean it behaves the same offline or before the first fetch; Settings shows whether live values are active, and **Settings > Models** lets one phone pick a faster or stronger model without changing everyone's. | Web: `firebase/remote-config`. Android: the native SDK in `modules/nano-bridge` (the JS SDK needs IndexedDB). [`src/remote/`](src/remote) |
 | **Authentication** | Anonymous sign-in, the first time someone shares an app or uses cloud AI, so a shared design has an owner and the daily cloud allowance has someone to count against. No account, no email. | [`src/firebase/services.ts`](src/firebase/services.ts) |
 | **Cloud Firestore** | Holds shared app designs (`shared/{id}`) and each person's cloud AI count for today (`usage/{uid}`: a number and a server timestamp), and nothing else: entries, chats and custom HTML never leave the device. The rules enforce the daily allowance (30 cloud requests per UTC day): a write may only add one, or restart at 1 on a new day, with the server's own time. Security rules let anyone open a design by its link but nobody list them, and only the owner can change or delete one; shape and size are validated. | [`firestore.rules`](firestore.rules), [`src/share/share.ts`](src/share/share.ts) |
 
@@ -104,11 +114,23 @@ opens the link sees what's inside and can **Add to my apps**; the copy's AI then
 device. Links are `https://<your web host>/s/<id>` on the web (set `EXPO_PUBLIC_SHARE_BASE_URL`
 to your hosted URL so links made on phones open in any browser) or `vonmini://s/<id>` on a phone.
 
-### Why apps are JSON, not code
+### Two layers: a blocks plan, then real code
 
-Gemini Nano is small, so writing working HTML/JS is unreliable for it, but it is good at **structured output**. So von mini asks the model for an **app spec**: a short JSON description of a screen built from prebuilt blocks (inputs, choices, AI buttons, save, history). See [`src/spec/types.ts`](src/spec/types.ts). The runtime renders specs natively ([`src/runtime/SpecRenderer.tsx`](src/runtime/SpecRenderer.tsx)), and every spec is validated and repaired before it is rendered ([`src/spec/validate.ts`](src/spec/validate.ts)). This makes offline, on-device app building dependable.
+Gemini Nano is small: it is unreliable at writing whole HTML/JS apps, but good at **structured
+output**. So every app starts as an **app spec**: a short JSON description of a screen built from
+prebuilt blocks (inputs, choices, checklists, stats, charts, AI buttons, dice, games, voice, save,
+history). See [`src/spec/types.ts`](src/spec/types.ts). The spec is validated and repaired before it
+is rendered ([`src/spec/validate.ts`](src/spec/validate.ts)) by native blocks
+([`src/runtime/SpecRenderer.tsx`](src/runtime/SpecRenderer.tsx)). This is what makes *offline,
+on-device* app building dependable, and it's why a usable app appears in seconds.
 
-When online, **"Make it custom ✨"** asks Gemini in the cloud for a fully custom single-file HTML app. It runs in a sandbox (an Android WebView or a web iframe with `sandbox="allow-scripts"`, and a Content Security Policy that blocks all network access). It can reach only a tiny `vonmini` bridge ([`src/runtime/bridge.ts`](src/runtime/bridge.ts)):
+Online, that spec becomes the plan for a **full app written as code**: Gemini in the cloud (a
+stronger model, `html_model`) writes one self-contained HTML file with everything a great app or
+game of that kind would have. Writing streams, so you see each step (reading, planning, writing the
+code, with a live line count). If the answer hits the output limit, von mini asks Gemini to carry on
+from where it stopped. The code runs in a sandbox (an Android WebView or a web iframe with
+`sandbox="allow-scripts"`, and a Content Security Policy that blocks all network access) and can
+reach only a tiny `vonmini` bridge ([`src/runtime/bridge.ts`](src/runtime/bridge.ts)):
 
 ```js
 await vonmini.ai('Summarize: ...')     // runs PREFER_ON_DEVICE through Firebase AI Logic
@@ -119,7 +141,8 @@ await vonmini.speak('Hello')           // text-to-speech with the device's own v
 await vonmini.converse(persona, turns) // one spoken AI turn: Nano replies, spoken as it streams
 ```
 
-So even cloud-written apps keep their AI and their data on the device.
+So even cloud-written apps keep their AI and their data on the device. Offline, or with
+`build_as_code` off in Remote Config, apps stay as blocks.
 
 ## Voice: talk to your apps
 
@@ -174,6 +197,16 @@ is why they are instant and work with no model at all. The model is reserved for
 genuinely expressed in words — and when it is used, it runs `PREFER_ON_DEVICE`, so editing works in
 airplane mode.
 
+**Apps written as code** are edited the same way, in words. Gemini gets the current file and
+replies with small search-and-replace patches, applied in place
+([`src/ai/hybrid.ts`](src/ai/hybrid.ts)), so a change touches only the lines it needs; a change too
+big to patch gets a full rewrite. The last few chat messages go along, so a follow-up like *"no, the
+legs too"* makes sense. The chat shows each step with a live clock and a Stop button, and says
+"done" only once the app really has changed. If the running app throws errors, freezes or runs out
+of memory, von mini sends what happened back to Gemini and fixes it by itself (up to twice), and an
+app that keeps crashing is paused rather than taking von mini down. **Clear chat** empties an app's
+chat; its versions stay.
+
 After every change:
 
 - a **"what changed"** summary is computed locally in plain words
@@ -215,7 +248,9 @@ first token — and the first visible step — arrives long before the last.
 │                               ├─ Web: firebase/ai ─► Chrome built-in Nano
 │                               └─ Cloud: Gemini                         │
 │ App spec (JSON) ─► validated ─► native building blocks                 │
-│ Custom HTML ─► sandboxed WebView/iframe ─► vonmini bridge              │
+│ Code app (HTML, written from the spec) ─► sandboxed WebView/iframe     │
+│                                ─► vonmini bridge (AI, storage, voice)  │
+│ Arcade games ─► native renderer, offline                               │
 │ Storage: AsyncStorage (SQLite in Android app storage / localStorage)   │
 └────────────────────────────────────────────────────────────────────────┘
 ```
@@ -308,6 +343,7 @@ page (with a QR code) in the run summary. Secrets live only in GitHub (set them 
 | `EXPO_TOKEN` | an access token from expo.dev → Settings → Access tokens |
 | `GOOGLE_SERVICES_JSON` | the contents of `google-services.json` |
 | `EXPO_PUBLIC_ENV` | the `EXPO_PUBLIC_*` lines of a `.env` file (Firebase web config, etc.) |
+| `APPCHECK_DEBUG_TOKEN` | optional, for the **Engine eval** workflow only: a web App Check debug token (Firebase console > App Check > Manage debug tokens). App Check is enforced, so without it the eval's cloud calls are all refused. It is added only to the eval's throwaway web build. |
 
 `google-services.json` and `.env` stay git-ignored; [`.easignore`](.easignore) lets EAS upload the
 copies the workflow writes. Don't put the App Check debug token in `EXPO_PUBLIC_ENV`: every
@@ -320,14 +356,15 @@ request, never with a direct push.
 
 ## Testing it
 
-1. Open a **built-in starter app** (Mood Journal, Tone Fixer, Meeting Notes, Flashcards, Habit Tracker, Expense Notes, Recipe Scaler, Workout Log). They work immediately.
+1. Open a **built-in starter app** (Interview Coach, Mood Journal, Tone Fixer, Meeting Notes, Flashcards, Habit Tracker, Expense Notes, Recipe Scaler, Workout Log), or a game in the **Arcade** tab. They work immediately, offline too.
 2. Type an entry and tap an ✨ AI button. The answer shows a 📱 On-device or ☁️ Cloud badge.
 3. Tap **Save**. Entries are stored on the device and shown under History.
 4. On the home screen, describe a new app and tap **Build**. A live panel shows each pipeline step as it happens.
 5. **Edit what you built:** tap a block in the preview to select it and change it in the inspector; or tap a quick-edit chip; or say *"add a field for the date"* in the chat tab. Each change shows a plain-words summary with an **Undo**.
 6. Open the **History** tab and restore an earlier version.
 7. Turn on **airplane mode** (or 🔒 Private) and do 4–6 again. Gemini Nano builds and edits the app on-device.
-8. Online, open an app and tap **Make it custom ✨** to get a Gemini-written HTML version whose AI still runs on-device.
+8. Online, build a game (*"a chess game"*) or an app with its own rules. After the blocks version, Gemini writes the full code version step by step; open its chat and ask for a change (*"make the pieces blue"*), then a follow-up (*"darker"*).
+9. Open the **Chat** tab and ask anything, typed or by the mic.
 
 ## Roadmap
 
@@ -337,8 +374,8 @@ Ideas under consideration, not built yet:
   for the calorie tracker, a receipt for an expense log, a plant for a care journal. Cloud Gemini
   takes images; Gemini Nano does on newer phones (and in Chrome). The plan is to send photos on-device
   first and use the cloud only when the phone's Nano can't read images (never in Private mode).
-- **Regular chat mode.** Chat with the assistant about anything, not only to build or edit apps:
-  answers, brainstorming, a chat that can turn into an app ("make this a tracker").
+- **Chat that becomes an app.** Turn a Chat-tab conversation into an app ("make this a tracker").
+- **iOS.** A Swift bridge to Apple Foundation Models through Firebase AI Logic.
 
 ## Built during #BuildHybridAI 2026
 
