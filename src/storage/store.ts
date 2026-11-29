@@ -20,6 +20,8 @@ export interface SavedApp {
   builtWith: InferenceSource | 'starter';
   /** Where this app's own AI runs: auto (hybrid, default), device (Gemini Nano only) or cloud. */
   aiMode?: 'auto' | 'device' | 'cloud';
+  /** Shown in the Arcade tab: true or false when the user chose, unset to decide by whether it's a game. */
+  arcade?: boolean;
   /** Firestore id of this app's shared design, once the user has shared it. */
   shareId?: string;
   createdAt: number;
