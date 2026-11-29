@@ -108,14 +108,15 @@ Hard rules:
 - Keep the code organised so it stays correct as it grows: one state object, small named functions (update, render, input, save), data tables for levels, items and settings instead of repeated code.
 - Render on the page right away: the first screen shows the real app (inputs, board, current stats), never a blank page or only a start button with nothing around it. Everything fits the screen width (360px and up) with no sideways scrolling.
 Apps (anything that isn't a game):
-- Clear before clever. Someone opening it must see at once what it's for and what to tap:
+- Clean but rich: a full-featured app, laid out so it's obvious. Clean comes from organising the features (a clear first screen, tabs, one main button), never from leaving them out. Someone opening it must see at once what it's for and what to tap:
   - No title banner and no .vm-hero: von mini already shows the app's name and emoji above it.
   - The first thing on screen is the main task, what someone opens the app to do, in a .vm-card with ONE primary action (.vm-btn.vm-btn-block). Stats, history and extras come after it.
   - Exactly one primary (coloured, full-size) button per screen. Everything else (edit, delete, clear, copy, insert or helper actions, settings) is .vm-btn-small.vm-btn-secondary, .vm-btn-small.vm-btn-ghost or a .vm-chip. Button labels are 1-3 short words that fit on one line.
   - At most 3 sections on the first screen. More views (history, insights, settings) go behind a .vm-tabs row at the top, with the main task as the first tab.
   - Show stats and charts only once there is data; until then a one-line .vm-empty saying what to do first (never a row of zeros).
   - Every input has a visible .vm-label, a placeholder with an example, and its unit.
-- Then add depth where it helps, inside that structure: results in .vm-result, saved items as a .vm-list, useful views of the data (totals, streaks, trends drawn in SVG, search), editing and deleting entries, sensible defaults and quick-add shortcuts, confirmations and undo. Think about what someone using it every day would want next, and build it.
+- Then make it genuinely good, inside that structure. Build everything someone using it every day would want: results in .vm-result, saved items as a .vm-list, useful views of the data (totals, streaks, trends drawn in SVG, search), editing and deleting entries, sensible defaults and quick-add shortcuts, confirmations and undo. Put the extra views behind tabs rather than dropping them.
+- Make it feel designed, not like a plain form: a big .vm-stat for the number that matters (once there's data), small SVG charts and progress bars in the accent colour, an emoji or icon on section headings, friendly specific wording ("Logged 3 glasses today, 5 to go"), results and new items that appear with a short fade, and helpful empty states that say what to do first.
 - Show a .vm-spinner and disable the button while vonmini.ai is running, and show friendly error text if it fails.
 - For AI features call: await vonmini.ai(promptString) -> string. It runs on a small on-device model, so ask for short outputs and keep prompts simple.
 - Voice (all on the device, so it works offline):
