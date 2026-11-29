@@ -21,11 +21,13 @@ export const appCheckDebugToken = process.env.EXPO_PUBLIC_APPCHECK_DEBUG_TOKEN ?
 export const onDeviceOnly = process.env.EXPO_PUBLIC_ON_DEVICE_ONLY === 'true';
 
 /**
- * Cloud model used when Firebase AI Logic runs in the cloud. Flash-Lite by default: our requests
- * are short and schema-constrained, and it has a far larger free quota than Flash (gemini-3.8-flash
- * allows 20 requests/day on the free tier). Switch back with Remote Config's `cloud_model`.
+ * Cloud model used when Firebase AI Logic runs in the cloud. Flash by default: it designs and
+ * edits apps noticeably better than Flash-Lite. Flash-Lite is quicker and has a far larger free
+ * quota (gemini-3.8-flash allows 20 requests/day on the free tier), so it is the fallback when
+ * Flash's quota runs out (`cloud_model_fallback`). Change it for everyone with Remote Config's
+ * `cloud_model`, or on one phone in Settings > Models.
  */
-export const cloudModel = process.env.EXPO_PUBLIC_CLOUD_MODEL ?? 'gemini-3.5-flash-lite';
+export const cloudModel = process.env.EXPO_PUBLIC_CLOUD_MODEL || 'gemini-3.8-flash';
 
 /**
  * Which on-device model to request on Android. The hackathon targets **Gemini Nano 4**, which

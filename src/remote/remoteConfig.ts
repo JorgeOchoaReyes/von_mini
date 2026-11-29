@@ -24,7 +24,7 @@ import { fetchRemoteValues } from './fetchRemote';
 export const RC_DEFAULTS = {
   cloud_model: cloudModel,
   // Used when cloud_model's quota is exhausted (each model has its own free-tier daily quota).
-  cloud_model_fallback: 'gemini-3.8-flash',
+  cloud_model_fallback: 'gemini-3.5-flash-lite',
   // Writing a whole app or game in code is the hardest job: it gets a stronger model than chat.
   html_model: 'gemini-3.8-flash',
   build_mode: 'prefer_in_cloud',

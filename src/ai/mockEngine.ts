@@ -328,7 +328,7 @@ export const mockEngine: AIEngine = {
     const html = options.system?.includes('self-contained mobile-first HTML');
     const limit = new Error('Content generation stopped. Reason: MAX_TOKENS');
     // The output limit, the way Android reports it: the strong model spends it all thinking.
-    if (html && prompt.includes('mock-thinkall') && options.model && options.model !== rcString('cloud_model')) throw limit;
+    if (html && prompt.includes('mock-thinkall') && options.model === rcString('html_model')) throw limit;
     // Or the file is cut off part-way and must be continued.
     if (html && prompt.includes('mock-cutoff')) {
       const all = respond(prompt.replace(/mock-cutoff/g, ''), options);

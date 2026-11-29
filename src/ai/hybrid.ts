@@ -696,6 +696,8 @@ export async function buildCustomHtml(
    */
   const stream = async (p: string, first: HtmlStage, system: string = HTML_SYSTEM): Promise<string> => {
     let opts = { ...baseOpts, system };
+    // Models that already used their whole output limit thinking, so none is asked twice.
+    const tried = new Set<string>();
     // Where streaming a long file is too costly (older Android builds), ask for it in one piece.
     let streamWorks = engine.longStreams?.() ?? true;
     let stage: HtmlStage = first;
@@ -733,8 +735,10 @@ export async function buildCustomHtml(
         // limit thinking: write it once more with the everyday model, which barely thinks.
         if (isMaxTokens(e)) {
           if (text) return text;
-          const lighter = rcString('cloud_model');
-          if (opts.model === lighter) throw new Error('The app needed more room than Gemini allows in one answer. Try asking for a simpler version.');
+          // The everyday model, or the fallback when the everyday model is the one that ran out.
+          tried.add(opts.model);
+          const lighter = [rcString('cloud_model'), rcString('cloud_model_fallback')].find((m) => m && !tried.has(m));
+          if (!lighter) throw new Error('The app needed more room than Gemini allows in one answer. Try asking for a simpler version.');
           console.warn('HTML model used its whole output limit thinking; retrying on', lighter);
           opts = { ...opts, model: lighter };
           onProgress?.({ stage: 'reading', lines: 0 });
