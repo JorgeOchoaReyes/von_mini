@@ -89,13 +89,20 @@ the cloud stepping in only where it genuinely adds something, and always saying 
 
 ### What it does
 
-You type one sentence — *"a journal that tags my mood"*, *"rewrite my messages in a friendlier
-tone"* — and von mini builds a working app in seconds. The app appears in a live preview while it
-is being built, is immediately usable, and is saved on your device.
+You type or say one sentence — *"a journal that tags my mood"*, *"rewrite my messages in a
+friendlier tone"*, *"a chess game"* — and von mini builds a working app in seconds, then writes a
+full custom version of it as code. The app appears in a live preview while it is being built, is
+immediately usable, and is saved on your device.
 
 - **Build.** The prompt goes through Firebase AI Logic hybrid inference. Online it is
   `PREFER_IN_CLOUD` (Gemini designs the app, Nano is the fallback); in 🔒 Private mode or with no
   network it is `ONLY_ON_DEVICE` and Gemini Nano designs it on the phone.
+- **Then write it as real code.** Online, the app's design becomes the plan for a full
+  single-file HTML app or game, written by a stronger Gemini model in the cloud: a board game with
+  its rules, an endless runner, a timer, a quiz. You watch it happen step by step (reading,
+  planning, writing the code, with a live clock and line count), and can stop it at any time. It
+  runs in a sandbox whose `vonmini` bridge routes its AI through Firebase AI Logic **on-device**
+  and keeps its data on the phone, so even cloud-written apps stay private and free to run.
 - **Use.** The built app's own AI features (summarize this entry, suggest a mood tag, rewrite this
   message) run `PREFER_ON_DEVICE`. Entries are saved to device-local storage. Everything keeps
   working in airplane mode.
@@ -110,6 +117,11 @@ is being built, is immediately usable, and is saved on your device.
     its saved data.
   Every change produces a **plain-words summary of what changed** and a **version history** where
   any earlier version can be restored with one tap. All of this works offline on Nano.
+  Apps written as code are changed in words too: Gemini returns small search-and-replace patches,
+  so only the lines that need it change. The chat remembers the conversation (*"no, the legs too"*),
+  shows every step, and says "done" only once the app really has changed. If a code app throws
+  errors, freezes or runs out of memory while you use it, von mini sends what happened back to
+  Gemini and fixes it by itself.
 - **Talk to it.** Voice is a cascade of three on-device steps: speech-to-text (the platform
   recognizer, kept on the device), Gemini Nano through Firebase AI Logic (streamed), and
   text-to-speech with the device's own voice, a sentence at a time while Nano is still writing.
@@ -119,12 +131,13 @@ is being built, is immediately usable, and is saved on your device.
   apps by voice too.
 - **Nine ready-made apps** ship with it (Interview Coach, Mood Journal, Tone Fixer, Meeting Notes,
   Flashcards, Habit Tracker, Expense Notes, Recipe Scaler, Workout Log) so you can see the whole
-  thing work before you build anything.
-- **Share it.** One tap publishes an app's design (never your entries) and gives you a link;
+  thing work before you build anything, plus an **Arcade** of eight built-in games with lives,
+  levels and a high-score table, all offline.
+- **Chat.** A Chat tab for talking to Gemini about anything, typed or spoken, on-device first.
+- **Share it.** One tap publishes an app's design (never your entries) as a link or QR code;
   whoever opens it adds a copy that runs its AI on *their* device.
-- **Make it custom ✨** (online only) asks Gemini in the cloud for a fully custom single-file HTML
-  version of the app, which runs in a sandbox whose `vonmini` bridge still routes AI through
-  Firebase AI Logic on-device and stores data locally.
+- **Keeps going.** Builds and edits keep running when you switch apps (a quiet "Building your
+  app…" notification), notify you when they finish, and can be stopped at any time.
 
 Every AI answer in the product carries a **📱 On-device** or **☁️ Cloud** badge, and the status
 bar tells you which Nano build is loaded — so the hybrid behaviour is something you can see, not
@@ -139,10 +152,14 @@ surfaces:
 
 | Task | Online | Offline / 🔒 Private |
 |---|---|---|
-| Build an app | `PREFER_IN_CLOUD` | `ONLY_ON_DEVICE` |
-| Change an app (chat edit) | `PREFER_ON_DEVICE` | `ONLY_ON_DEVICE` |
-| AI features inside a built app | `PREFER_ON_DEVICE` | `ONLY_ON_DEVICE` |
-| "Make it custom ✨" | `ONLY_IN_CLOUD` | unavailable (and shown as such) |
+| Design an app (its blocks plan) | `PREFER_IN_CLOUD` | `ONLY_ON_DEVICE` |
+| Write the app or game as code | `ONLY_IN_CLOUD` (stronger `html_model`) | unavailable; the blocks version works on its own |
+| Change an app (chat edit) | `PREFER_ON_DEVICE`; code changes `ONLY_IN_CLOUD` | `ONLY_ON_DEVICE` |
+| AI features inside a built app, code apps included | `PREFER_ON_DEVICE` | `ONLY_ON_DEVICE` |
+| Chat tab and spoken conversations | `PREFER_ON_DEVICE` | `ONLY_ON_DEVICE` |
+
+Each app can pin its own AI to Auto, On-device or Cloud, and on a phone with no usable Nano,
+requests go straight to the cloud instead of waiting on an on-device path that can't run.
 
 **Two platforms, one SDK.**
 
@@ -162,7 +179,8 @@ surfaces:
 
 - **App Check** on every AI request (debug provider on Android, reCAPTCHA Enterprise on web).
 - **Remote Config** turns the hybrid strategy into something you can operate: switch the cloud
-  model, move app design from `PREFER_IN_CLOUD` to `PREFER_ON_DEVICE` (to cut cloud cost, say),
+  model (with a fallback model when its quota runs out) or the model that writes code apps, turn
+  code apps off, move app design from `PREFER_IN_CLOUD` to `PREFER_ON_DEVICE` (to cut cloud cost, say),
   add app-design rules, or switch off voice input or sharing — from the console, no release.
   Bundled defaults keep it identical offline. On Android it runs in the native SDK, because the
   JS SDK needs IndexedDB.
@@ -177,13 +195,15 @@ surfaces:
 from Settings and persisted ([`src/ai/deviceModel.ts`](src/ai/deviceModel.ts)), and the app
 reports which one the runtime actually loaded instead of claiming a model is ready when it isn't.
 
-**Apps are JSON, not code.** Gemini Nano is small. It is unreliable at writing whole working
-HTML/JS apps and very good at structured output. So von mini asks for an **app spec** — a short
-JSON description of a screen assembled from prebuilt blocks ([`src/spec/types.ts`](src/spec/types.ts)).
+**A blocks plan first, then real code.** Gemini Nano is small. It is unreliable at writing whole
+working HTML/JS apps and very good at structured output. So every app starts as an **app spec** — a
+short JSON description of a screen assembled from prebuilt blocks ([`src/spec/types.ts`](src/spec/types.ts)).
 The spec is validated and repaired before it is ever rendered ([`src/spec/validate.ts`](src/spec/validate.ts)),
 rendered by native building blocks ([`src/runtime/SpecRenderer.tsx`](src/runtime/SpecRenderer.tsx)),
 and diffed in plain words ([`src/spec/diff.ts`](src/spec/diff.ts)). This is what makes *offline,
-on-device* app building dependable rather than a demo that works once.
+on-device* app building dependable rather than a demo that works once. Online, the same spec is the
+plan the cloud model follows when it writes the full app as code, so the two versions agree, and
+the blocks version is always there to fall back on.
 
 **Edits are patches, not regenerations.** The same spec representation means an edit is a
 structured diff against a known schema, applied by [`src/spec/edit.ts`](src/spec/edit.ts), rather
@@ -197,6 +217,19 @@ tokens accepted for the hackathon) and reCAPTCHA Enterprise or a debug token on 
 Private modes never touch the cloud, so they need no App Check at all.
 
 ### Challenges we ran into
+
+- **Big apps, real phones.** Writing a whole game as code is a long answer. We hit every way it can
+  fail: the output limit (now continued from where it stopped), an answer that thinks for so long
+  nothing is written (retried on a lighter model), and connections that drop (resumed without
+  limit, with Stop always available). One crash came from the Android bridge sending the *whole
+  file so far* with every streamed piece: for a big app that was hundreds of growing copies, and
+  they ran the app out of memory. It now sends only what's new, batched. Another came from
+  stopping and restarting the background service between two jobs, which Android punishes with a
+  crash; it now stays up a few seconds between jobs. A native crash recorder now keeps the stack
+  trace and the next launch says what happened, so these stopped being guesses.
+- **Edits that don't rewrite everything.** Rewriting the whole file for "make the frog white" was
+  slow and risked breaking what worked. Code edits are now search-and-replace patches, matched
+  exactly or ignoring indentation, with a full rewrite only when a patch can't apply.
 
 - **Making a small model dependable.** Our first attempt asked Gemini Nano for HTML. It produced
   something plausible and broken almost every time. Moving to a validated JSON spec — plus
@@ -219,7 +252,9 @@ Private modes never touch the cloud, so they need no App Check at all.
 ### Accomplishments we're proud of
 
 - A builder that **builds apps offline, on the device, and they work** — nine of them ship ready
-  to use.
+  to use — and, online, writes full apps and games as code whose AI still runs on the device.
+- Edits, builds and repairs that show every step, can always be stopped, survive switching apps,
+  and fix the app by themselves when it breaks while running.
 - An editing experience that is genuinely better than regenerating: tap-to-select blocks,
   quick-edit chips, natural-language patches, a "what changed" summary after every change, and a
   restorable version history — all offline.
@@ -242,7 +277,7 @@ Private modes never touch the cloud, so they need no App Check at all.
 
 - **iOS.** The router is already platform-agnostic; the missing piece is a Swift bridge to Apple
   Foundation Models through Firebase AI Logic, which would make this a three-platform hybrid app.
-- **Sharing.** Export an app spec as a link so a built app can be handed to someone else.
+- **Chat that becomes an app**: turn a Chat-tab conversation into an app.
 - **More block types** (charts, timers, photo attachments) and per-app prompt tuning so Nano gets
   even more reliable on longer specs.
 - **On-device embeddings** to let a user search everything they've written across their apps,
@@ -252,8 +287,9 @@ Private modes never touch the cloud, so they need no App Check at all.
 
 `firebase-ai` · `firebase-ai-ondevice` · Firebase AI Logic (hybrid inference) · Gemini Nano 4
 (`nano-v4-full` / `nano-v4-fast`) · Gemini (cloud) · Chrome built-in AI (Prompt API) · Expo SDK 58
-· React Native 0.88 · React 19 · TypeScript · Expo Router · AsyncStorage · App Check · Android
-AICore · Kotlin (Expo Modules API)
+· React Native 0.88 · React 19 · TypeScript · Expo Router · AsyncStorage · App Check · Remote
+Config · Firebase Authentication · Cloud Firestore · Android AICore · Kotlin (Expo Modules API) ·
+react-native-webview · EAS Build and EAS Update
 
 ---
 
@@ -270,11 +306,13 @@ recording must show the app actually working.
 | 4 | 0:50–1:10 | Turn on airplane mode (or 🔒 Private). Go home, type *"a habit tracker for drinking water"*, build it. | "Now the same thing with no network at all. Gemini Nano designs the app on the phone. This is the part that usually doesn't exist — an app builder that works in airplane mode." |
 | 5 | 1:10–1:35 | Open the journal. **Tap a block** in the preview, edit its label in the docked inspector, close. Then tap a quick-edit chip. Show the **"What changed"** card. | "Editing is where we spent most of our time. Tap any block to select it and edit it directly — no regeneration, no waiting, and your entries stay put." |
 | 6 | 1:35–1:55 | Type *"add a field for how much sleep I got"* in the chat tab. Show the streaming reply, the patched preview, and the change summary. Then open **History** and restore the previous version. | "Or just say what you want. The model patches the app's spec instead of rebuilding it, so it keeps its identity. Every change is summarised in plain words, and every version is one tap away." |
-| 7 | 1:55–2:15 | Home → **Settings**: show the status card, the on-device model picker (`Gemini Nano 4`), and the routing table. | "You can see and choose what runs where: which Nano build is loaded, and exactly which tasks go on-device, which go to the cloud, and which are private-only." |
+| 7 | 1:55–2:15 | (Recorded earlier, online.) Type *"a chess game"*. The blocks version appears, then the steps tick through *Writing the code* with a live line count, and the full game opens. Make a move; then in its chat say *"make the pieces blue"*. | "Online, the design becomes the plan for a full app written as code by Gemini in the cloud — a whole game — and its AI still runs on the phone. Changes are small patches, not rewrites." |
 | 8 | 2:15–2:50 | Still in airplane mode: tap the home mic and say *"make me an app to help me practice tough interview questions"*. In the built app, tap the big mic, answer the interviewer out loud, let it reply and ask the next question. End on the home screen. | "And you can just talk to it. Speech-to-text, Gemini Nano and the voice are all on the phone, so this mock interview works with no network at all — and everything you build is yours, on your device, and free to run. That's von mini." |
 
 **Recording notes**
 
+- Shot 7 needs the network: record it before turning airplane mode on, and place it after shot 6
+  in the edit. If time is tight, drop shot 3's History visit.
 - Record the Android device for shots 1–7 (it is the platform where Gemini Nano 4 is fully
   supported); a Chrome capture of the same flows is a fine substitute if no Nano-capable device is
   available, and the on-device badge still applies.
@@ -289,7 +327,18 @@ recording must show the app actually working.
 
 ## 4. Testing instructions for judges
 
-### Fastest path — run it in a browser
+### Fastest path — install the Android app
+
+Download **von-mini.apk** from the [latest release](https://github.com/JorgeOchoaReyes/von_mini/releases/latest)
+and install it. On a Gemini Nano phone (recent Pixel or Galaxy S) on-device AI works right away;
+the **Arcade** and the nine ready-made apps work on any phone, offline.
+
+Cloud features (building online, apps written as code) need App Check to accept the phone: the
+APK uses App Check's debug provider (debug tokens are accepted for this contest), so a new phone's
+token has to be registered by the project owner before its cloud calls succeed. On-device features
+don't need it. Ask us and we'll register it, or use the browser path below.
+
+### Run it in a browser
 
 No account, no key, no cloud project needed. The build supports an on-device-only offline mode
 that never calls the cloud, so nothing has to be configured to try the whole product.
@@ -330,8 +379,8 @@ The native module needs a development build (Expo Go cannot load it):
 npm run android          # requires JDK 17+, Android SDK, and google-services.json
 ```
 
-Or install an APK built on EAS (no local SDK needed): `npm run build:apk` produces an installable
-APK on the `preview` update channel, and JavaScript fixes reach it over the air with
+Or download the APK from the latest release (above), or build your own on EAS (no local SDK
+needed): `npm run build:apk` produces an installable APK on the `preview` update channel, and JavaScript fixes reach it over the air with
 `npm run update:preview`. See the README section "Android builds (APK) and over-the-air updates".
 
 On a Nano-capable device (recent Pixel/Galaxy S), the on-device path runs on Gemini Nano 4 through
@@ -373,14 +422,24 @@ Built during the period, in order:
 - **Gemini Nano 4.** Runtime model selection (`src/ai/deviceModel.ts`), model warm-up, streaming
   on both platforms, and honest status reporting.
 - **Nine ready-made offline apps** (`src/spec/starters.ts`).
+- **Apps and games written as code** from the blocks plan by a stronger cloud model, streamed with
+  live steps, continued past the output limit, edited by search-and-replace patches with the recent
+  chat as context, and repaired by themselves when they throw errors, freeze or run out of memory
+  (`src/ai/hybrid.ts`, `src/chat/customJobs.ts`, `src/runtime/HtmlRunner.tsx`).
+- **Arcade** (eight native games with a high-score table, `src/games/`), a **Chat** tab, QR
+  sharing and scanning, reminders, per-app AI location, and a model picker in Settings.
+- **Reliability:** a foreground service so work survives switching apps, Stop on every build and
+  edit, a native crash recorder with a note on the next launch, and memory-safe streaming.
+- **Releases:** EAS Build APKs published as GitHub Releases, and EAS Update for over-the-air
+  JavaScript fixes, driven by GitHub Actions.
 - **Voice.** An on-device speech-to-text → Gemini Nano → text-to-speech cascade (`src/voice/`):
   a `voice` block for spoken conversations (hands-free, sentence-by-sentence speech while Nano
   streams), dictation on every field, building and editing by voice, and `vonmini.listen / speak /
   converse` for custom HTML apps.
 - **Performance work** with measured before/after numbers (section 6).
 
-The work for this submission is on the `lark/hackathon-buildout` branch; `git log
-origin/master..HEAD` is the record.
+Every change landed on `master` through a pull request; the merged pull requests and `git log`
+are the record.
 
 ---
 
@@ -392,10 +451,10 @@ origin/master..HEAD` is the record.
 |---|---|
 | Built with the required tools; Firebase AI Logic called at runtime | `src/ai/engine.web.ts` (`getAI`, `getGenerativeModel`, `InferenceMode`), `modules/nano-bridge/android/src/main/java/expo/modules/nanobridge/NanoBridgeModule.kt` (`com.google.firebase.ai`) — both are the app's real request path, not a README mention |
 | Text description: how Firebase AI Logic is used, features, value proposition | §2 of this file; "How it uses Firebase AI Logic" in `README.md` |
-| Public repo, open-source license detectable at the top | `LICENSE` (Apache-2.0, detected by GitHub). **Human step: the repo is still private — make it public before submitting** (Settings → General → Change visibility), and add a one-line About description |
+| Public repo, open-source license detectable at the top | Public; `LICENSE` (Apache-2.0) is detected by GitHub and shown in the About section |
 | Repo contains everything needed to run it, with instructions | `README.md` → Setup; `.env.example`; `package.json` scripts |
 | Demonstration video ≤ 3 min, public on YouTube, English | §3 script (2:50 target). **Human step:** record, upload, paste the link into the Devpost form |
-| URL to the project for judging and testing | **Human step:** `npm run export:web` produces a static build in `dist/` (see "Hosting" below); paste the hosted URL into the form |
+| URL to the project for judging and testing | The Android APK on the [latest release](https://github.com/JorgeOchoaReyes/von_mini/releases/latest). For a web URL, **human step:** `npm run export:web` produces a static build in `dist/` (see "Hosting" below); paste the hosted URL into the form |
 | No production keys, secrets, or PII in the repo/form/instructions | `.env.local` and `google-services.json` are git-ignored and never committed (verified with `git check-ignore`); no key values appear in any doc, screenshot, or the PR |
 | New project: everything built during the period | §5; first commit 2026-11-22, every commit inside the submission window |
 | Encouraged Firebase products (App Check, Remote Config, Firestore, Authentication) | All four are used: App Check on every AI request; Remote Config tunes model, routing, prompts and kill switches (`src/remote/`); anonymous Auth + Firestore power opt-in app sharing (`src/share/share.ts`, `firestore.rules`, tested against the Firestore emulator) |
@@ -419,7 +478,8 @@ origin/master..HEAD` is the record.
 | `npx expo-doctor` | 20/20 checks passed |
 | `npm run export:web` | succeeds; static build in `dist/` |
 | Web flows in real Chromium | build, edit (tap / chip / chat), change summary, history + restore, settings, dark mode — screenshotted |
-| Android debug build | **Could not be run here.** `npx expo prebuild --platform android` succeeds, but a Gradle build does not fit on the submission machine: with JDK 17 and a minimal SDK (cmdline-tools + platform-36 + build-tools 36) installed, `./gradlew :app:compileDebugKotlin` twice exhausted the 7.8 GB disk (Gradle resolved ~3 GB of dependencies and `sdkmanager` pulled a 2 GB NDK). The native module's Firebase AI Logic API usage was verified against the pinned AARs with `javap`, but it is **not compile-verified**. **Human step:** `npm run android` on a machine with the Android SDK. |
+| Android build | Built on EAS Build by GitHub Actions and installed on a real phone; the latest is published as a GitHub Release. Every native change is built before it is merged. |
+| Unit tests | `npm test`: engine safety nets, game logic, starter apps and the code-edit brief (114 tests) |
 
 ### Performance (measured, before → after)
 
