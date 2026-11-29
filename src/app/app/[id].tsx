@@ -46,7 +46,8 @@ import { findIndex } from '../../spec/edit';
 import type { AppSpec } from '../../spec/types';
 import { getApp, pushVersion, saveApp, showsCode, type SavedApp, type Version } from '../../storage/store';
 import { Button, Card, Chip, Icon, IconButton, ModePill, Segmented, SourceBadge, StepList, type IconName } from '../../ui/components';
-import { canDelete, confirmDeleteApp, isChangedStarter } from '../../ui/deleteApp';
+import { inArcade } from '../../ui/arcade';
+import { canDelete, confirmDeleteApp, isChangedStarter, isStarter } from '../../ui/deleteApp';
 import { haptics } from '../../ui/haptics';
 import { useKeyboardInset } from '../../ui/useKeyboardInset';
 import { FadeUp } from '../../ui/motion';
@@ -242,6 +243,17 @@ export default function AppScreen() {
     appRef.current = appRef.current ? { ...appRef.current, aiMode: mode } : null;
   };
 
+  /** Adds the app to the Arcade tab, or takes it off. */
+  const toggleArcade = async () => {
+    const current = appRef.current;
+    if (!current) return;
+    const arcade = !inArcade(current);
+    const latest = (await getApp(current.id)) ?? current;
+    await saveApp({ ...latest, arcade });
+    setApp((a) => (a ? { ...a, arcade } : a));
+    appRef.current = appRef.current ? { ...appRef.current, arcade } : null;
+  };
+
   const remove = () => {
     if (!app) return;
     setActionsOpen(false);
@@ -412,6 +424,15 @@ export default function AppScreen() {
                 title="Share with a QR code or link"
                 body="Sends the design only, never your entries. Works offline: the code carries the whole app."
                 onPress={() => void shareApp()}
+                theme={appTheme}
+              />
+            )}
+            {!isStarter(app) && (
+              <ActionRow
+                icon="game-controller-outline"
+                title={inArcade(app) ? 'Remove from Arcade' : 'Show in Arcade'}
+                body={inArcade(app) ? 'It stays in My apps.' : 'Adds it to Your games in the Arcade tab, as well as My apps.'}
+                onPress={() => void toggleArcade()}
                 theme={appTheme}
               />
             )}

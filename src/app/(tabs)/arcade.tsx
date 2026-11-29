@@ -1,4 +1,4 @@
-/** The Arcade tab: the built-in games, ready to play. All of them work offline. */
+/** The Arcade tab: games you made (or added), then the built-in games. The built-in ones work offline. */
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -9,6 +9,7 @@ import { listApps, type SavedApp } from '../../storage/store';
 import { AppTile } from '../../ui/AppTile';
 import { MIC_OVERHANG } from '../../ui/BottomBar';
 import { Icon } from '../../ui/components';
+import { inArcade } from '../../ui/arcade';
 import { confirmDeleteApp } from '../../ui/deleteApp';
 import { FadeUp } from '../../ui/motion';
 import { MAX_WIDTH, space, type, useTheme } from '../../ui/theme';
@@ -17,16 +18,19 @@ export default function ArcadeTab() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const [games, setGames] = useState<SavedApp[]>(ARCADE);
+  const [yours, setYours] = useState<SavedApp[]>([]);
 
   // A game you've changed is saved under the same id; show that version.
-  useFocusEffect(
-    useCallback(() => {
-      void listApps().then((all) => setGames(ARCADE.map((g) => all.find((a) => a.id === g.id) ?? g)));
-    }, []),
-  );
+  const load = useCallback(() => {
+    void listApps().then((all) => {
+      setGames(ARCADE.map((g) => all.find((a) => a.id === g.id) ?? g));
+      setYours(all.filter(inArcade));
+    });
+  }, []);
+  useFocusEffect(load);
 
   const open = useCallback((id: string) => router.push({ pathname: '/app/[id]', params: { id } }), []);
-  const reset = useCallback((app: SavedApp) => confirmDeleteApp(app, () => void listApps().then((all) => setGames(ARCADE.map((g) => all.find((a) => a.id === g.id) ?? g)))), []);
+  const reset = useCallback((app: SavedApp) => confirmDeleteApp(app, load), [load]);
 
   return (
     <ScrollView
@@ -36,8 +40,23 @@ export default function ArcadeTab() {
       <Text style={[type.display, { color: theme.text }]}>Arcade</Text>
       <View style={styles.row}>
         <Icon name="airplane-outline" size={16} color={theme.success} />
-        <Text style={[type.caption, { color: theme.muted, flex: 1 }]}>Every game works offline: no AI, no internet. High scores stay on this phone.</Text>
+        <Text style={[type.caption, { color: theme.muted, flex: 1 }]}>The built-in games work offline: no AI, no internet. High scores stay on this phone.</Text>
       </View>
+      <Text style={[type.title, { color: theme.text }]}>Your games</Text>
+      {yours.length ? (
+        <View style={styles.grid}>
+          {yours.map((g, i) => (
+            <FadeUp key={g.id} delay={Math.min(i * 40, 240)} style={styles.tileWrap}>
+              <AppTile app={g} onOpen={open} onLongPress={reset} />
+            </FadeUp>
+          ))}
+        </View>
+      ) : (
+        <Text style={[type.caption, { color: theme.muted }]}>
+          Games you build show up here. To add any app, open it and tap ⋯ › Show in Arcade.
+        </Text>
+      )}
+      <Text style={[type.title, { color: theme.text }]}>Built-in</Text>
       <View style={styles.grid}>
         {games.map((g, i) => (
           <FadeUp key={g.id} delay={Math.min(i * 40, 240)} style={styles.tileWrap}>

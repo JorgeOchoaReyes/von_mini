@@ -52,3 +52,30 @@ export function confirmDeleteApp(app: SavedApp, onDone: () => void) {
     { text: reset ? 'Reset' : 'Delete', style: 'destructive', onPress: go },
   ]);
 }
+
+/** Asks once for several apps, deletes (or resets) them all, then calls `onDone`. */
+export function confirmDeleteApps(apps: SavedApp[], onDone: () => void) {
+  const targets = apps.filter(canDelete);
+  if (!targets.length) return;
+  if (targets.length === 1) return confirmDeleteApp(targets[0], onDone);
+  const resets = targets.filter(isChangedStarter).length;
+  const names = targets.map((a) => `${a.spec.emoji} ${a.spec.name}`.trim()).join(', ');
+  const title = `Delete ${targets.length} apps?`;
+  const body =
+    `${names}, and everything saved in them (entries, chat, versions and reminders), will be removed from this device.` +
+    (resets ? ` ${resets === 1 ? 'A changed ready-made app goes' : `${resets} changed ready-made apps go`} back to the original.` : '');
+  // One after another: each delete rewrites the app list, so running them together loses some.
+  const go = () =>
+    void (async () => {
+      for (const a of targets) await removeEverything(a).catch(() => undefined);
+      onDone();
+    })();
+  if (Platform.OS === 'web') {
+    if (window.confirm(`${title}\n\n${body}`)) go();
+    return;
+  }
+  Alert.alert(title, body, [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Delete', style: 'destructive', onPress: go },
+  ]);
+}
