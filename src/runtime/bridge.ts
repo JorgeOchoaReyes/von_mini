@@ -120,6 +120,23 @@ export const bridgeScript = (post: string) => `
       }
     } catch (e) {}
   }, 5000);
+  // Emoji drawn on a canvas take the alpha of the current fillStyle, so a player emoji drawn
+  // after a see-through cloud or shadow came out faded. Draw emoji with an opaque fill; the
+  // game's own globalAlpha (a blink while invincible) still applies.
+  try {
+    var EMOJI = /\\p{Extended_Pictographic}/u;
+    var proto = window.CanvasRenderingContext2D && CanvasRenderingContext2D.prototype;
+    if (proto && !proto.__vmEmoji) {
+      var fillText = proto.fillText;
+      proto.fillText = function(text) {
+        if (typeof text !== 'string' || !EMOJI.test(text)) return fillText.apply(this, arguments);
+        var style = this.fillStyle;
+        this.fillStyle = '#000';
+        try { return fillText.apply(this, arguments); } finally { this.fillStyle = style; }
+      };
+      proto.__vmEmoji = true;
+    }
+  } catch (e) {}
   // A heartbeat, so the host can tell a frozen app (an endless loop) from a quiet one.
   setInterval(function(){ try { ${post}(JSON.stringify({__vm:true, id:0, method:'alive', args:[]})); } catch (e) {} }, 1000);
   window.addEventListener('unhandledrejection', function(e){ var r = e.reason; report('Unhandled promise: ' + ((r && r.message) || r)); });
