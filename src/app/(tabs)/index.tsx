@@ -2,7 +2,7 @@ import { writeCustom } from '../../chat/customJobs';
 import { useRemoteConfig } from '../../remote/remoteConfig';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Image, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { BackHandler, Image, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAI } from '../../ai/AIContext';
@@ -30,7 +30,7 @@ import {
   StepList,
   type IconName,
 } from '../../ui/components';
-import { confirmDeleteApp } from '../../ui/deleteApp';
+import { canDelete, confirmDeleteApp, confirmDeleteApps } from '../../ui/deleteApp';
 import { haptics } from '../../ui/haptics';
 import { Halftone } from '../../ui/Halftone';
 import { Drift, FadeUp, Pulse } from '../../ui/motion';
@@ -187,7 +187,39 @@ export default function Home() {
   };
 
   const openApp = useCallback((id: string) => router.push({ pathname: '/app/[id]', params: { id } }), []);
-  const deleteFromHome = useCallback((app: SavedApp) => confirmDeleteApp(app, () => void listApps().then(setApps)), []);
+  // Long-press an app to start selecting; tap others to add them; delete them all at once.
+  const [selection, setSelection] = useState<Set<string> | null>(null);
+  const refresh = useCallback(() => void listApps().then(setApps), []);
+  const toggle = useCallback((app: SavedApp) => {
+    if (!canDelete(app)) {
+      haptics.error();
+      return;
+    }
+    setSelection((cur) => {
+      const next = new Set(cur ?? []);
+      if (next.has(app.id)) next.delete(app.id);
+      else next.add(app.id);
+      return next.size ? next : null;
+    });
+  }, []);
+  const startSelecting = useCallback(
+    (app: SavedApp) => {
+      // A ready-made app nobody changed can't be deleted: say so, as before.
+      if (!canDelete(app)) return confirmDeleteApp(app, refresh);
+      setSelection((cur) => (cur ? cur : new Set([app.id])));
+    },
+    [refresh],
+  );
+  const selecting = selection !== null;
+  // Back closes the selection instead of leaving the screen.
+  useEffect(() => {
+    if (!selecting) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setSelection(null);
+      return true;
+    });
+    return () => sub.remove();
+  }, [selecting]);
   const schemePref = useSchemePref();
   const [adding, setAdding] = useState(false);
   const isStarter = (a: SavedApp) => STARTERS.some((s) => s.id === a.id);
@@ -197,6 +229,14 @@ export default function Home() {
   const [shelfChoice, setShelfChoice] = useState<Shelf | null>(null);
   const shelf: Shelf = shelfChoice ?? (mine.length ? 'mine' : 'ready');
   const shown = shelf === 'mine' ? mine : ready;
+  const selectable = shown.filter(canDelete);
+  const deleteSelected = () => {
+    const chosen = apps.filter((a) => selection?.has(a.id));
+    confirmDeleteApps(chosen, () => {
+      setSelection(null);
+      refresh();
+    });
+  };
 
   // The bottom bar's voice button sends what was said here to build it (params.at keeps a repeat
   // of the same request from being ignored).
@@ -359,7 +399,10 @@ export default function Home() {
           <Segmented<Shelf>
             theme={theme}
             value={shelf}
-            onChange={setShelfChoice}
+            onChange={(v) => {
+              setSelection(null);
+              setShelfChoice(v);
+            }}
             options={[
               { value: 'mine', label: `My apps${mine.length ? ` · ${mine.length}` : ''}`, icon: 'person-outline' },
               { value: 'ready', label: `Ready-made · ${ready.length}`, icon: 'cube-outline' },
@@ -373,13 +416,35 @@ export default function Home() {
               theme={theme}
             />
           ) : (
-            <View style={styles.grid}>
-              {shown.map((app, i) => (
-                <FadeUp key={`${shelf}:${app.id}`} delay={Math.min(i * 40, 240)} style={styles.tileWrap}>
-                  <AppTile app={app} onOpen={openApp} onLongPress={deleteFromHome} />
+            <>
+              {selecting && (
+                <FadeUp distance={6}>
+                  <View style={[styles.selectBar, { borderColor: theme.border, backgroundColor: theme.surface }]}>
+                    <Text style={[type.label, { color: theme.text, flex: 1 }]}>
+                      {selection.size} selected
+                    </Text>
+                    {selection.size < selectable.length && (
+                      <Button label="All" size="sm" variant="ghost" theme={theme} onPress={() => setSelection(new Set(selectable.map((a) => a.id)))} />
+                    )}
+                    <Button label="Cancel" size="sm" variant="secondary" theme={theme} onPress={() => setSelection(null)} />
+                    <Button label="Delete" icon="trash-outline" size="sm" variant="danger" theme={theme} onPress={deleteSelected} />
+                  </View>
                 </FadeUp>
-              ))}
-            </View>
+              )}
+              <View style={styles.grid}>
+                {shown.map((app, i) => (
+                  <FadeUp key={`${shelf}:${app.id}`} delay={Math.min(i * 40, 240)} style={styles.tileWrap}>
+                    <AppTile
+                      app={app}
+                      onOpen={selecting ? () => toggle(app) : openApp}
+                      onLongPress={selecting ? toggle : startSelecting}
+                      selected={selecting ? selection.has(app.id) : undefined}
+                      longPressHint="Long-press to select apps to delete"
+                    />
+                  </FadeUp>
+                ))}
+              </View>
+            </>
           )}
         </View>
       </ScrollView>
@@ -390,6 +455,15 @@ export default function Home() {
 
 const styles = StyleSheet.create({
   page: { paddingHorizontal: space(4), gap: space(6), maxWidth: MAX_WIDTH, width: '100%', alignSelf: 'center' },
+  selectBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space(3),
+    borderWidth: stroke,
+    borderRadius: radius.lg,
+    paddingHorizontal: space(4),
+    paddingVertical: space(2),
+  },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: space(3) },
   brand: { flexDirection: 'row', alignItems: 'center', gap: space(2) },
   logo: { width: 40, height: 40, borderRadius: radius.sm },

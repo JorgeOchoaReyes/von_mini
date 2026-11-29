@@ -5,7 +5,7 @@ import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View } from '
 
 import { isWriting, useCustomJobsVersion } from '../chat/customJobs';
 import type { SavedApp } from '../storage/store';
-import { SourceBadge } from './components';
+import { Icon, SourceBadge } from './components';
 import { haptics } from './haptics';
 import { usePressScale } from './motion';
 import { OfflineBadge } from './OfflineBadge';
@@ -16,11 +16,16 @@ export const AppTile = memo(function AppTile({
   app,
   onOpen,
   onLongPress,
+  selected,
+  longPressHint = 'Long-press to delete',
 }: {
   app: SavedApp;
   onOpen(id: string): void;
-  /** Long-press: delete (or reset a changed ready-made app). */
+  /** Long-press: delete (or reset a changed ready-made app), or start selecting. */
   onLongPress(app: SavedApp): void;
+  /** Set while the gallery is selecting apps: whether this one is selected. */
+  selected?: boolean;
+  longPressHint?: string;
 }) {
   const theme = useTheme(app.spec.accent);
   const color = (ACCENT_COLORS[app.spec.accent] ?? ACCENT_COLORS.violet)[theme.scheme];
@@ -31,7 +36,8 @@ export const AppTile = memo(function AppTile({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Open ${app.spec.name}`}
+      accessibilityLabel={selected === undefined ? `Open ${app.spec.name}` : app.spec.name}
+      accessibilityState={selected === undefined ? undefined : { selected }}
       onPress={() => {
         haptics.tap();
         onOpen(app.id);
@@ -40,16 +46,27 @@ export const AppTile = memo(function AppTile({
         haptics.medium();
         onLongPress(app);
       }}
-      accessibilityHint="Long-press to delete"
+      accessibilityHint={selected === undefined ? longPressHint : 'Tap to select or unselect'}
       {...spring.handlers}
     >
       <Animated.View
         style={[
           styles.tile,
           spring.style,
-          { backgroundColor: theme.surface, borderColor: theme.border, boxShadow: theme.shadow },
+          { backgroundColor: theme.surface, borderColor: selected ? theme.danger : theme.border, boxShadow: theme.shadow },
+          selected === false && { opacity: 0.7 },
         ]}
       >
+        {selected !== undefined && (
+          <View
+            style={[
+              styles.check,
+              { borderColor: theme.border, backgroundColor: selected ? theme.danger : theme.surface },
+            ]}
+          >
+            {selected && <Icon name="checkmark" size={16} color="#FFFFFF" />}
+          </View>
+        )}
         <View style={[styles.tileIcon, { backgroundColor: alpha(color, theme.scheme === 'dark' ? 0.22 : 0.12) }]}>
           <Text style={styles.tileEmoji}>{app.spec.emoji}</Text>
         </View>
@@ -89,5 +106,17 @@ const styles = StyleSheet.create({
   tileIcon: { width: 48, height: 48, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
   tileEmoji: { fontSize: 26 },
   building: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 2, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
+  check: {
+    position: 'absolute',
+    top: space(2),
+    right: space(2),
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: stroke,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 1,
+  },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2), alignItems: 'center' },
 });
