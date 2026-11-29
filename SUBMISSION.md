@@ -177,7 +177,7 @@ requests go straight to the cloud instead of waiting on an on-device path that c
 
 **The rest of Firebase, where it earns its place.**
 
-- **App Check** on every AI request (debug provider on Android, reCAPTCHA Enterprise on web).
+- **App Check** on every AI request (Play Integrity on Android, reCAPTCHA Enterprise on web).
 - **Remote Config** turns the hybrid strategy into something you can operate: switch the cloud
   model (with a fallback model when its quota runs out) or the model that writes code apps, turn
   code apps off, move app design from `PREFER_IN_CLOUD` to `PREFER_ON_DEVICE` (to cut cloud cost, say),
@@ -212,9 +212,10 @@ described in words; and the previous spec is snapshotted so it can be undone. Pu
 handle the deterministic edits (rename, add a field, reorder, restyle) so they are instant and
 work offline; the model is reserved for changes that are genuinely expressed in words.
 
-**App Check.** Every cloud request goes through App Check: the debug provider on Android (debug
-tokens accepted for the hackathon) and reCAPTCHA Enterprise or a debug token on web. Offline and
-Private modes never touch the cloud, so they need no App Check at all.
+**App Check.** Every cloud request goes through App Check: Play Integrity in Android release
+builds (so only the genuine signed APK on a real phone can call Gemini; a copied API key alone is
+rejected), the debug provider in development builds, and reCAPTCHA Enterprise or a debug token on
+web. Offline and Private modes never touch the cloud, so they need no App Check at all.
 
 ### Challenges we ran into
 
@@ -320,7 +321,7 @@ recording must show the app actually working.
   visibly true on camera.
 - Keep the ✨ AI buttons and the inference badge in frame — they are the evidence for the
   technological-implementation criterion.
-- Do not show `.env.local`, `google-services.json`, the Firebase console config, or the App Check
+- Do not show `.env.local`, `google-services.json`, the Firebase console config, or any App Check
   debug token on camera.
 
 ---
@@ -333,10 +334,12 @@ Download **von-mini.apk** from the [latest release](https://github.com/JorgeOcho
 and install it. On a Gemini Nano phone (recent Pixel or Galaxy S) on-device AI works right away;
 the **Arcade** and the nine ready-made apps work on any phone, offline.
 
-Cloud features (building online, apps written as code) need App Check to accept the phone: the
-APK uses App Check's debug provider (debug tokens are accepted for this contest), so a new phone's
-token has to be registered by the project owner before its cloud calls succeed. On-device features
-don't need it. Ask us and we'll register it, or use the browser path below.
+Cloud features (building online, apps written as code) work on any phone too: the APK is a
+release build that attests with App Check's Play Integrity provider, so there is no token to
+register and nothing to ask us for. Phones without Gemini Nano build their apps in the cloud.
+Play Integrity needs Google Play services, so emulators, rooted phones and phones without Google
+services can't use the cloud path; on those, the Arcade, the ready-made apps and Private mode still
+work.
 
 ### Run it in a browser
 
@@ -386,15 +389,15 @@ needed): `npm run build:apk` produces an installable APK on the `preview` update
 On a Nano-capable device (recent Pixel/Galaxy S), the on-device path runs on Gemini Nano 4 through
 AICore. On other devices it falls back to the cloud.
 
-### Cloud path — a human step
+### Cloud path
 
-Cloud inference requires a Firebase project with **AI Logic** enabled and **App Check**
-configured (reCAPTCHA Enterprise site key for web; debug tokens registered for Android). We did
-not have App Check provisioned for this submission, so **cloud calls may be rejected until a
-project owner registers the site key and debug tokens**. This is deliberately *not* worked around:
-the app reports the failure honestly, keeps working offline, and 🔒 Private mode guarantees the
-cloud is never used. Setting up that project is the one manual step a reviewer would need to
-exercise the cloud half.
+The released APK talks to our Firebase project, which has **AI Logic** enabled and **App Check**
+enforced with Play Integrity, so the cloud half works on a judge's phone as installed. If you build
+from source against your own Firebase project instead, configure App Check as described in
+[`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) (reCAPTCHA Enterprise for web, Play Integrity for Android release builds, debug tokens for
+development builds). When App Check does refuse a request (an emulator, a rooted phone, an
+unregistered dev build), the app says so plainly instead of pretending, keeps working on-device,
+and 🔒 Private mode guarantees the cloud is never used.
 
 ---
 
@@ -454,7 +457,7 @@ are the record.
 | Public repo, open-source license detectable at the top | Public; `LICENSE` (Apache-2.0) is detected by GitHub and shown in the About section |
 | Repo contains everything needed to run it, with instructions | `README.md` → Build it yourself, with the full steps in `docs/DEVELOPMENT.md`; `.env.example`; `package.json` scripts |
 | Demonstration video ≤ 3 min, public on YouTube, English | §3 script (2:50 target). **Human step:** record, upload, paste the link into the Devpost form |
-| URL to the project for judging and testing | The Android APK on the [latest release](https://github.com/JorgeOchoaReyes/von_mini/releases/latest). For a web URL, **human step:** `npm run export:web` produces a static build in `dist/` (see "Hosting" below); paste the hosted URL into the form |
+| URL to the project for judging and testing | The Android APK on the [latest release](https://github.com/JorgeOchoaReyes/von_mini/releases/latest). For a web URL, **human step:** `npm run deploy:web` builds the web app and deploys it to Firebase Hosting (see "Hosting" below); paste the hosted URL into the form |
 | No production keys, secrets, or PII in the repo/form/instructions | `.env.local` and `google-services.json` are git-ignored and never committed (verified with `git check-ignore`); no key values appear in any doc, screenshot, or the PR |
 | New project: everything built during the period | §5; first commit 2026-11-22, every commit inside the submission window |
 | Encouraged Firebase products (App Check, Remote Config, Firestore, Authentication) | All four are used: App Check on every AI request; Remote Config tunes model, routing, prompts and kill switches (`src/remote/`); anonymous Auth + Firestore power opt-in app sharing (`src/share/share.ts`, `firestore.rules`, tested against the Firestore emulator) |
@@ -505,10 +508,12 @@ history, smaller prompts and fewer validate/repair retries for Nano.
 
 ### Hosting the web build (human step)
 
-`npm run export:web` writes a fully static site to `dist/` — plain files, no server needed. Any
-static host works (Firebase Hosting, GitHub Pages, Netlify).
+`npm run deploy:web` exports a fully static site to `dist/`, prepares it for Firebase Hosting
+(`scripts/prepare-hosting.mjs` moves the fonts out of a `node_modules` folder Hosting would skip)
+and deploys it with `firebase deploy --only hosting`, using the cache headers in `firebase.json`.
+`npm run export:web` builds the same files for any other static host.
 
-We did not deploy it: deploying needs an account we don't own, so it is left as a one-command step
-for whoever submits. **Set `EXPO_PUBLIC_ON_DEVICE_ONLY=true` in `.env.local` before exporting** —
+It needs `firebase login` with access to the project, so it is a one-command step for whoever
+submits. **Set `EXPO_PUBLIC_ON_DEVICE_ONLY=true` in `.env.local` before deploying** —
 the config is baked in at build time, and that setting makes the hosted build run entirely
 on-device with no Firebase project required, which is the easiest thing for a judge to test.

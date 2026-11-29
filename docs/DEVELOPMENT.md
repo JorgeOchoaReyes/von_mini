@@ -11,11 +11,11 @@ Requirements: Node 20+, and for Android a JDK 17+, the Android SDK, and a phone 
    - Create a project and enable **Firebase AI Logic** with the Gemini Developer API.
    - Add a **Web app**, then copy `.env.example` to `.env.local` and fill in its config.
    - Add an **Android app** with package `app.vonmini`, then download `google-services.json` into the repo root. It is git-ignored.
-   - Enable **App Check**: reCAPTCHA Enterprise for web (put the site key in `.env.local`) and register **debug tokens** for development.
+   - Enable **App Check**: reCAPTCHA Enterprise for web (put the site key in `.env.local`); **Play Integrity** for Android, registered with the SHA-256 of the signing key EAS uses (`npx eas-cli@latest credentials`), with "Play recognized" set to not required so APKs installed from outside the Play Store pass; and **debug tokens** for development builds.
 2. **Install:** `npm install`
 3. **Run on web:** `npm run web` (use desktop Chrome with built-in AI enabled to get on-device Gemini Nano).
 4. **Run on Android:** `npm run android` builds a development build with the native bridge. Expo Go cannot load it.
-   - On first launch, the App Check debug token is printed to logcat (`DebugAppCheckProvider`). Add it in the Firebase console under App Check > Manage debug tokens.
+   - Development builds use App Check's debug provider: on first launch the token is printed to logcat (`DebugAppCheckProvider`). Add it in the Firebase console under App Check > Manage debug tokens. Release builds use Play Integrity and need no token.
 
 **Sharing and Remote Config:** in the Firebase console, enable **Authentication > Anonymous**,
 create a **Cloud Firestore** database, and deploy the rules: `npx firebase-tools deploy --only
@@ -58,10 +58,12 @@ changes ship to installed apps through **EAS Update** without a reinstall. Profi
 install. `npm run build:dev` makes a development build and `npm run build:release` a Play Store
 bundle.
 
-The Android app uses App Check's **debug provider** (debug tokens are accepted for this contest),
-so each phone prints its own token to logcat on first launch (`DebugAppCheckProvider`). Add it in
-the Firebase console under App Check > Manage debug tokens. On-device features (Gemini Nano,
-voice) work before that; cloud calls need the token.
+APKs from the `preview` and `production` profiles are release builds, so they attest with App
+Check's **Play Integrity** provider: any real phone with Google Play services can make cloud calls
+with no per-phone setup. Development builds use the **debug provider** instead: each phone prints
+its own token to logcat on first launch (`DebugAppCheckProvider`); add it in the Firebase console
+under App Check > Manage debug tokens. On-device features (Gemini Nano, voice) never need App
+Check.
 
 **Ship an update without a new APK:** after a JavaScript-only change, run
 `npm run update:preview -- --message "What changed"`. Phones running the `preview` APK download
