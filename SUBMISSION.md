@@ -393,7 +393,7 @@ AICore. On other devices it falls back to the cloud.
 
 The released APK talks to our Firebase project, which has **AI Logic** enabled and **App Check**
 enforced with Play Integrity, so the cloud half works on a judge's phone as installed. If you build
-from source against your own Firebase project instead, configure App Check as described in the
+from source against your own Firebase project instead, configure App Check as described in
 [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) (reCAPTCHA Enterprise for web, Play Integrity for Android release builds, debug tokens for
 development builds). When App Check does refuse a request (an emulator, a rooted phone, an
 unregistered dev build), the app says so plainly instead of pretending, keeps working on-device,
