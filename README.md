@@ -35,9 +35,27 @@ Gemini Nano on the device for privacy, cost and offline use, and an automatic sw
 |---|---|---|
 | ![Home screen](docs/screenshots/home-light.png) | ![Building an app](docs/screenshots/building.png) | ![A generated calorie tracker](docs/screenshots/app.png) |
 
-| Spoken mock interviews | Edit by chat | The Arcade |
+| Daily reminders | Spoken mock interviews | Edit by chat, in speech balloons |
 |---|---|---|
-| ![Voice chat block](docs/screenshots/voice.png) | ![Edit chat](docs/screenshots/edit-chat.png) | ![The Arcade tab](docs/screenshots/arcade.png) |
+| ![Reminders block](docs/screenshots/reminders.png) | ![Voice chat block](docs/screenshots/voice.png) | ![Edit chat](docs/screenshots/edit-chat.png) |
+
+| Night comic (dark mode) | Edit chat, dark | Settings: appearance and on-device status |
+|---|---|---|
+| ![Home in dark mode](docs/screenshots/home-dark.png) | ![Edit chat in dark mode](docs/screenshots/edit-chat-dark.png) | ![Settings](docs/screenshots/settings-dark.png) |
+
+### The Arcade
+
+Eight built-in games with lives, levels and a high-score table. They work offline from the first launch, and games you build show up next to them.
+
+| Block Drop | Apple Snake | Star Patrol | Lane Dash |
+|---|---|---|---|
+| ![Block Drop](docs/screenshots/arcade-blocks.png) | ![Apple Snake](docs/screenshots/arcade-snake.png) | ![Star Patrol](docs/screenshots/arcade-shooter.png) | ![Lane Dash](docs/screenshots/arcade-dash.png) |
+
+| Sky Hop | Brick Bash | Fruit Fall | Hamster Bop |
+|---|---|---|---|
+| ![Sky Hop](docs/screenshots/arcade-hop.png) | ![Brick Bash](docs/screenshots/arcade-bricks.png) | ![Fruit Fall](docs/screenshots/arcade-catch.png) | ![Hamster Bop](docs/screenshots/arcade-bop.png) |
+
+<p align="center"><img src="docs/screenshots/arcade.png" width="280" alt="The Arcade tab: your games, then the built-in ones" /></p>
 
 ## What you can do
 
