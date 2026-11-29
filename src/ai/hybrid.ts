@@ -20,6 +20,7 @@ import { appSpecJsonSchema, type AppSpec } from '../spec/types';
 import { rcString } from '../remote/remoteConfig';
 import { engine, isQuotaError, retryAfterMs } from './engineSelect';
 import { cleanCustomHtml } from './htmlSafety';
+import { DailyLimitError, reserveCloudRequest } from '../usage/cloudQuota';
 import { chartDaysAsked, isVagueRequest } from './requestRules';
 import {
   ACTION_SYSTEM,
@@ -142,9 +143,21 @@ function checkLocal(ctx: RouteContext) {
   if (problem) throw new Error(problem);
 }
 
+/**
+ * Charges a cloud-bound request to today's allowance (src/usage/cloudQuota.ts). Requests that
+ * prefer the device are free and pass through. Once the allowance is used up, the request moves to
+ * Gemini Nano where this device has it (unless it can only run in the cloud), or fails clearly.
+ */
+export async function meterCloud(mode: InferenceMode, ctx: RouteContext, cloudOnly = false): Promise<InferenceMode> {
+  if (mode !== 'only_in_cloud' && mode !== 'prefer_in_cloud') return mode;
+  if (await reserveCloudRequest()) return mode;
+  if (!cloudOnly && ctx.deviceStatus === 'available') return 'only_on_device';
+  throw new DailyLimitError();
+}
+
 export async function buildApp(request: string, ctx: RouteContext): Promise<{ spec: AppSpec; source: InferenceSource }> {
   checkLocal(ctx);
-  const r = await generateSpec(specPrompt(request), modeFor('build', ctx));
+  const r = await generateSpec(specPrompt(request), await meterCloud(modeFor('build', ctx), ctx));
   return { ...r, spec: settleCode(request, r.spec) };
 }
 
@@ -421,7 +434,7 @@ export async function buildAppProgressive(
   onEvent: (e: BuildEvent) => void,
 ): Promise<{ spec: AppSpec; source: InferenceSource }> {
   checkLocal(ctx);
-  const r = await generateSpecProgressive(specPrompt(request), modeFor('build', ctx), 'build', onEvent);
+  const r = await generateSpecProgressive(specPrompt(request), await meterCloud(modeFor('build', ctx), ctx), 'build', onEvent);
   return { ...r, spec: settleCode(request, r.spec) };
 }
 
@@ -433,7 +446,7 @@ export async function editAppProgressive(
   onEvent: (e: BuildEvent) => void,
 ): Promise<{ spec: AppSpec; source: InferenceSource }> {
   checkLocal(ctx);
-  return generateSpecProgressive(editSpecPrompt(JSON.stringify(spec), change), modeFor('edit', ctx), 'edit', onEvent);
+  return generateSpecProgressive(editSpecPrompt(JSON.stringify(spec), change), await meterCloud(modeFor('edit', ctx), ctx), 'edit', onEvent);
 }
 
 export async function editApp(
@@ -442,7 +455,7 @@ export async function editApp(
   ctx: RouteContext,
 ): Promise<{ spec: AppSpec; source: InferenceSource }> {
   checkLocal(ctx);
-  return generateSpec(editSpecPrompt(JSON.stringify(spec), change), modeFor('edit', ctx));
+  return generateSpec(editSpecPrompt(JSON.stringify(spec), change), await meterCloud(modeFor('edit', ctx), ctx));
 }
 
 export type ChatReply =
@@ -556,7 +569,8 @@ export async function chatAboutApp(
     return { kind: 'edit', spec: blocks, changes: describeChanges(spec, blocks), reply: 'Back to the simpler version.', source: 'on_device' };
   }
   const prompt = chatTurnPrompt(JSON.stringify(spec), history.slice(-6), message);
-  const mode = modeFor('edit', ctx);
+  // One chat turn is one request from the allowance, however many follow-up asks it needs.
+  const mode = await meterCloud(modeFor('edit', ctx), ctx);
   let turn: Awaited<ReturnType<typeof chatTurnOnce>>;
   try {
     turn = await withDeviceFallback(mode, onEvent, (m) => chatTurnOnce(prompt, m, onEvent));
@@ -637,7 +651,8 @@ const CLAIMS_CHANGE = /\b(added|add(ing)?|changed|updated|removed|renamed|made|t
 export async function runAction(prompt: string, ctx: RouteContext): Promise<GenerateResult> {
   const problem = appModeProblem(ctx);
   if (problem) throw new Error(problem);
-  return withDeadline(engine.generate(prompt, { mode: modeFor('action', ctx), system: ACTION_SYSTEM }), REQUEST_MS).catch(
+  const mode = await meterCloud(modeFor('action', ctx), ctx);
+  return withDeadline(engine.generate(prompt, { mode, system: ACTION_SYSTEM }), REQUEST_MS).catch(
     (e: unknown) => {
       throw e instanceof StalledError ? new Error('The AI didn’t answer within a minute. Try again.') : explainCloudError(e);
     },
@@ -648,6 +663,7 @@ export async function buildCustomHtml(request: string, ctx: RouteContext, spec?:
   // The design may carry a brief for exactly what to write (see AppSpec.code).
   if (onDeviceOnly) throw new Error('Custom apps need the cloud, and this build runs in offline (on-device only) mode.');
   if (local(ctx)) throw new Error('Custom apps are written by Gemini in the cloud. Connect to the internet and turn off private mode.');
+  await meterCloud('only_in_cloud', ctx, true);
   const { text } = await engine.generate(htmlPrompt(request, spec && JSON.stringify({ ...spec, code: undefined }), spec?.code, currentHtml, errors), {
     mode: 'only_in_cloud',
     system: HTML_SYSTEM,

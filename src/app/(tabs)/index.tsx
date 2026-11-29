@@ -30,6 +30,7 @@ import {
   StepList,
   type IconName,
 } from '../../ui/components';
+import { UsageNote } from '../../ui/UsageCard';
 import { confirmDeleteApp } from '../../ui/deleteApp';
 import { haptics } from '../../ui/haptics';
 import { Halftone } from '../../ui/Halftone';
@@ -271,6 +272,7 @@ export default function Home() {
                 <MicButton theme={theme} size={40} label="Describe your app out loud" onPartial={setRequest} onFinal={(t) => build(t)} />
               }
             />
+            <UsageNote theme={theme} />
             {/* Scrolling on phones keeps the hero short; wrapping on wide screens uses the space. */}
             <ScrollView
               horizontal={!wide}
