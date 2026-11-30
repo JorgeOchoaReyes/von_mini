@@ -5,6 +5,7 @@ import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ARCADE } from '../../spec/starters';
+import { starredFirst, useStars } from '../../storage/stars';
 import { listApps, type SavedApp } from '../../storage/store';
 import { AppTile } from '../../ui/AppTile';
 import { MIC_OVERHANG } from '../../ui/BottomBar';
@@ -29,6 +30,10 @@ export default function ArcadeTab() {
   }, []);
   useFocusEffect(load);
 
+  useStars();
+  const yoursShown = starredFirst(yours);
+  const gamesShown = starredFirst(games);
+
   const open = useCallback((id: string) => router.push({ pathname: '/app/[id]', params: { id } }), []);
   const reset = useCallback((app: SavedApp) => confirmDeleteApp(app, load), [load]);
 
@@ -43,9 +48,9 @@ export default function ArcadeTab() {
         <Text style={[type.caption, { color: theme.muted, flex: 1 }]}>The built-in games work offline: no AI, no internet. High scores stay on this phone.</Text>
       </View>
       <Text style={[type.title, { color: theme.text }]}>Your games</Text>
-      {yours.length ? (
+      {yoursShown.length ? (
         <View style={styles.grid}>
-          {yours.map((g, i) => (
+          {yoursShown.map((g, i) => (
             <FadeUp key={g.id} delay={Math.min(i * 40, 240)} style={styles.tileWrap}>
               <AppTile app={g} onOpen={open} onLongPress={reset} />
             </FadeUp>
@@ -58,7 +63,7 @@ export default function ArcadeTab() {
       )}
       <Text style={[type.title, { color: theme.text }]}>Built-in</Text>
       <View style={styles.grid}>
-        {games.map((g, i) => (
+        {gamesShown.map((g, i) => (
           <FadeUp key={g.id} delay={Math.min(i * 40, 240)} style={styles.tileWrap}>
             <AppTile app={g} onOpen={open} onLongPress={reset} />
           </FadeUp>

@@ -49,6 +49,8 @@ import { Button, Card, Chip, Icon, IconButton, ModePill, Segmented, SourceBadge,
 import { inArcade } from '../../ui/arcade';
 import { canDelete, confirmDeleteApp, isChangedStarter, isStarter } from '../../ui/deleteApp';
 import { haptics } from '../../ui/haptics';
+import { STAR } from '../../ui/AppTile';
+import { isStarred, toggleStar, useStars } from '../../storage/stars';
 import { useKeyboardInset } from '../../ui/useKeyboardInset';
 import { FadeUp } from '../../ui/motion';
 import { MAX_WIDTH, MAX_WIDTH_WIDE, WIDE, radius, space, stroke, type, useTheme, type Theme } from '../../ui/theme';
@@ -73,6 +75,8 @@ export default function AppScreen() {
   const customVersion = useCustomJobsVersion();
 
   const [app, setApp] = useState<SavedApp | null | undefined>(undefined);
+  useStars();
+  const starred = app ? isStarred(app.id) : false;
   const [tab, setTab] = useState<Tab>('preview');
   // The person chose the simple (blocks) version while the full one can't be built.
   const [useSimple, setUseSimple] = useState(false);
@@ -571,6 +575,16 @@ export default function AppScreen() {
               onPress={() => router.push('/settings')}
             />
           )}
+          <IconButton
+            icon={starred ? 'star' : 'star-outline'}
+            label={starred ? 'Unstar this app' : 'Star this app'}
+            theme={appTheme}
+            color={starred ? STAR : undefined}
+            onPress={() => {
+              haptics.tap();
+              toggleStar(app.id);
+            }}
+          />
           {rc.bool('sharing') && <IconButton icon="qr-code-outline" label="Share this app" theme={appTheme} onPress={() => void shareApp()} />}
           <IconButton
             icon="time-outline"

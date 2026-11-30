@@ -15,6 +15,7 @@ import { AddShared } from '../../share/AddShared';
 import { AppTile } from '../../ui/AppTile';
 import { ARCADE_IDS, STARTERS } from '../../spec/starters';
 import { MicButton } from '../../voice/MicButton';
+import { starredFirst, useStars } from '../../storage/stars';
 import { listApps, newId, pushVersion, saveApp, type SavedApp } from '../../storage/store';
 import {
   Button,
@@ -229,7 +230,8 @@ export default function Home() {
   // Show your own apps once you have some; until then, the ready-made shelf.
   const [shelfChoice, setShelfChoice] = useState<Shelf | null>(null);
   const shelf: Shelf = shelfChoice ?? (mine.length ? 'mine' : 'ready');
-  const shown = shelf === 'mine' ? mine : ready;
+  useStars();
+  const shown = starredFirst(shelf === 'mine' ? mine : ready);
   const selectable = shown.filter(canDelete);
   const deleteSelected = () => {
     const chosen = apps.filter((a) => selection?.has(a.id));

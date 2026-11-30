@@ -10,6 +10,7 @@ import { Alert, Platform } from 'react-native';
 
 import { cancelRemindersForApp } from '../alerts/notifications';
 import { STARTERS } from '../spec/starters';
+import { unstar } from '../storage/stars';
 import { deleteApp, type SavedApp } from '../storage/store';
 
 export const isStarter = (app: SavedApp) => STARTERS.some((s) => s.id === app.id);
@@ -20,6 +21,8 @@ export const canDelete = (app: SavedApp) => !isStarter(app) || isChangedStarter(
 async function removeEverything(app: SavedApp) {
   await cancelRemindersForApp(app.id);
   await deleteApp(app.id);
+  // A reset ready-made app is still there, so it keeps its star.
+  if (!isStarter(app)) unstar(app.id);
   if (app.shareId) {
     // Best-effort and not awaited: the share link should not outlive the app, but offline the
     // server never answers, and the delete mustn't wait for it. Loaded lazily (Firebase).

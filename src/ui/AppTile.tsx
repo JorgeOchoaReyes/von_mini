@@ -4,6 +4,7 @@ import { memo } from 'react';
 import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { isWriting, useCustomJobsVersion } from '../chat/customJobs';
+import { isStarred, useStars } from '../storage/stars';
 import type { SavedApp } from '../storage/store';
 import { Icon, SourceBadge } from './components';
 import { haptics } from './haptics';
@@ -33,6 +34,8 @@ export const AppTile = memo(function AppTile({
   // The agent is still building (or updating) it: say so on the tile.
   useCustomJobsVersion();
   const building = isWriting(app.id);
+  useStars();
+  const star = isStarred(app.id);
   return (
     <Pressable
       accessibilityRole="button"
@@ -71,9 +74,12 @@ export const AppTile = memo(function AppTile({
           <Text style={styles.tileEmoji}>{app.spec.emoji}</Text>
         </View>
         <View style={{ gap: 3, flex: 1 }}>
-          <Text style={[type.label, { color: theme.text }]} numberOfLines={1}>
-            {app.spec.name}
-          </Text>
+          <View style={styles.nameRow}>
+            {star && <Icon name="star" size={15} color={STAR} />}
+            <Text style={[type.label, { color: theme.text, flexShrink: 1 }]} numberOfLines={1}>
+              {app.spec.name}
+            </Text>
+          </View>
           <Text style={[type.caption, { color: theme.muted }]} numberOfLines={2}>
             {app.spec.description || app.request}
           </Text>
@@ -93,6 +99,9 @@ export const AppTile = memo(function AppTile({
   );
 });
 
+
+/** The star's gold, the same in light and dark. */
+export const STAR = '#F5B700';
 
 const styles = StyleSheet.create({
   tile: {
@@ -118,5 +127,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     zIndex: 1,
   },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2), alignItems: 'center' },
 });
