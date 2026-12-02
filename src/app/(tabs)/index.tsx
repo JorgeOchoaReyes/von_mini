@@ -45,6 +45,8 @@ type Shelf = 'mine' | 'ready';
 const IDEAS: { label: string; icon: IconName; prompt: string }[] = [
   { label: 'Interview practice', icon: 'mic-outline', prompt: 'Help me practice answering tough interview questions out loud' },
   { label: 'Arcade game', icon: 'game-controller-outline', prompt: 'A space shooter game where a cat ship fights fish invaders' },
+  { label: 'Bedtime story', icon: 'moon-outline', prompt: "A bedtime story about a little fox who can't fall asleep, read aloud with gentle animated pictures" },
+  { label: 'Manga', icon: 'book-outline', prompt: 'A short manga about a shy ninja girl on her first mission, with speech bubbles and action panels' },
   { label: 'Mood journal', icon: 'happy-outline', prompt: 'A journal that tags my mood' },
   { label: 'Habit tracker', icon: 'repeat', prompt: 'A habit tracker that reflects on my week' },
   { label: 'Expense notes', icon: 'wallet-outline', prompt: 'An expense logger that categorizes what I buy' },
