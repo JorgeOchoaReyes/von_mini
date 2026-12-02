@@ -5,6 +5,7 @@
  * It starts by itself when a design carries a `code` brief (a game or interaction the blocks
  * can't do) that hasn't been written yet: after a build, a chat edit, or adding a shared app.
  */
+import { attachedPhotos, clearPhotos } from '../media/attached';
 import { useSyncExternalStore } from 'react';
 
 import { backgroundWork } from '../ai/background';
@@ -239,12 +240,14 @@ async function write(appId: string, ctx: RouteContext, quiet = false, onProgress
   try {
     // Changing an app that's already built in code updates that code, so its look and data carry over.
     const base = app.html && app.htmlFor !== undefined && app.htmlFor !== '-' ? app.html : undefined;
-    const run = backgroundWork(base ? 'Updating your app…' : 'Building your app…', () => buildCustomHtml(app.request, ctx, app.spec, base, undefined, track(appId, onProgress)), {
+    const run = backgroundWork(base ? 'Updating your app…' : 'Building your app…', () => buildCustomHtml(app.request, ctx, app.spec, base, undefined, track(appId, onProgress), attachedPhotos(appId)), {
       resumeNote: { title: `${app.spec.emoji} ${app.spec.name}`, body: 'Your phone paused writing the custom version. Open von mini to finish it.', url: `/app/${appId}` },
     });
     stops.set(appId, run.stop);
     emit();
     const html = await run.promise;
+    // The photos were for this request; a later change starts without them.
+    clearPhotos(appId);
     // The design may have changed meanwhile; only keep this if it's still the brief asked for.
     const latest = await getApp(appId);
     if (!latest) return;

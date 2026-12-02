@@ -11,6 +11,8 @@ import {
 } from 'react-native';
 
 import { useAI } from '../ai/AIContext';
+import { AttachButton, BubbleImage, PhotoTray } from '../media/PhotoUI';
+import type { Photo } from '../media/photos';
 import { quickEdits } from '../spec/edit';
 import type { AppSpec } from '../spec/types';
 import { listMessages, type ChatMessage } from '../storage/store';
@@ -145,12 +147,17 @@ export function ChatPanel({
    */
   const speakReplyAfter = useRef<number | null>(null);
 
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [photoError, setPhotoError] = useState<string | null>(null);
   const send = (text: string, spoken = false) => {
-    if (!text.trim() || busy) return;
+    if ((!text.trim() && !photos.length) || busy) return;
     setDraft('');
+    const attached = photos;
+    setPhotos([]);
+    setPhotoError(null);
     speakReplyAfter.current = spoken ? messages.length : null;
     // Not awaited: the job keeps running even if this screen closes.
-    sendMessage(appId, text, ai);
+    sendMessage(appId, text, ai, attached);
   };
 
   useEffect(() => {
@@ -229,6 +236,7 @@ export function ChatPanel({
             return (
               <FadeUp key={m.id} distance={8} style={styles.mine}>
                 <SpeechBubble theme={theme} side="right" fill={theme.accent}>
+                  {m.images?.map((uri) => <BubbleImage key={uri} uri={uri} theme={theme} size={180} />)}
                   <Text selectable style={[type.body, { color: theme.onAccent }]}>
                     {m.text}
                   </Text>
@@ -366,11 +374,14 @@ export function ChatPanel({
             <Chip label="History" icon="time-outline" theme={theme} onPress={onShowHistory} />
           </ScrollView>
         )}
+        {photoError ? <Text style={[type.caption, { color: theme.danger }]}>{photoError}</Text> : null}
+        <PhotoTray photos={photos} onRemove={(i) => setPhotos((cur) => cur.filter((_, j) => j !== i))} theme={theme} />
         <Composer
           value={draft}
           onChange={setDraft}
           onSubmit={() => send(draft)}
-          placeholder="Ask or describe a change…"
+          attached={photos.length > 0}
+          placeholder={photos.length ? 'What should it do with this photo?' : 'Ask or describe a change…'}
           theme={theme}
           busy={busy}
           // While it's thinking or streaming, the send button becomes Stop.
@@ -379,12 +390,24 @@ export function ChatPanel({
             stopSpeaking();
           } : undefined}
           accessory={
-            <MicButton
-              theme={theme}
-              label="Say a change or a question"
-              onPartial={setDraft}
-              onFinal={(t) => send(t, true)}
-            />
+            <View style={styles.row}>
+              {!busy && (
+                <AttachButton
+                  theme={theme}
+                  onPhoto={(p) => {
+                    setPhotoError(null);
+                    setPhotos((cur) => [...cur, p].slice(-3));
+                  }}
+                  onError={setPhotoError}
+                />
+              )}
+              <MicButton
+                theme={theme}
+                label="Say a change or a question"
+                onPartial={setDraft}
+                onFinal={(t) => send(t, true)}
+              />
+            </View>
           }
         />
       </View>

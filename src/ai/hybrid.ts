@@ -35,7 +35,7 @@ import {
   htmlPrompt,
   specPrompt,
 } from './prompts';
-import type { DeviceStatus, GenerateResult, InferenceMode, InferenceSource } from './types';
+import type { DeviceStatus, GenerateResult, InferenceMode, InferenceSource, ImageData } from './types';
 
 export interface RouteContext {
   online: boolean;
@@ -480,8 +480,9 @@ async function chatTurnOnce(
   prompt: string,
   mode: InferenceMode,
   onEvent: (e: BuildEvent) => void,
+  images?: ImageData[],
 ): Promise<{ reply: string; app: AppSpec | null; source: InferenceSource }> {
-  const opts = { mode, system: `${specSystem()}\n\n${CHAT_TURN_RULES}`, json: true, schema: chatTurnJsonSchema(appSpecJsonSchema) };
+  const opts = { mode, system: `${specSystem()}\n\n${CHAT_TURN_RULES}`, json: true, schema: chatTurnJsonSchema(appSpecJsonSchema), images };
   const step = (n: number, state: ProgressStep['state']) => onEvent({ type: 'step', step: { id: `chat${n}`, label: CHAT_STEPS[n], state } });
   let attempt = 0;
   for (;;) {
@@ -532,6 +533,8 @@ export async function chatAboutApp(
   message: string,
   ctx: RouteContext,
   onEvent: (e: BuildEvent) => void = () => undefined,
+  /** Photos sent with the message. */
+  images?: ImageData[],
 ): Promise<ChatReply> {
   checkLocal(ctx);
   // "Fix it" with nothing to go on: ask what's wrong rather than change something at random.
@@ -592,7 +595,7 @@ export async function chatAboutApp(
   const mode = await meterCloud(modeFor('edit', ctx), ctx);
   let turn: Awaited<ReturnType<typeof chatTurnOnce>>;
   try {
-    turn = await withDeviceFallback(mode, onEvent, (m) => chatTurnOnce(prompt, m, onEvent));
+    turn = await withDeviceFallback(mode, onEvent, (m) => chatTurnOnce(prompt, m, onEvent, images));
   } catch (e) {
     // The model's answer couldn't be read twice over (it echoed the format, or broke off): say so
     // in words, never as a raw JSON error. Real outages (no connection, quota) still surface.
@@ -616,7 +619,7 @@ export async function chatAboutApp(
   if (rejected.length) {
     const again = `${prompt}\n\nYour last answer ${rejected.join(' and ')}. Do only what the user asked, using the blocks and their settings (a random block can take its count, sides, range or list from another field with countFrom / sidesFrom / minFrom / maxFrom / optionsFrom). If you're not sure what they mean, set "app" to null and ask one short question in "reply".`;
     try {
-      const second = await withDeviceFallback(mode, onEvent, (m) => chatTurnOnce(again, m, onEvent));
+      const second = await withDeviceFallback(mode, onEvent, (m) => chatTurnOnce(again, m, onEvent, images));
       vet(second);
       turn = second;
     } catch {
@@ -632,7 +635,7 @@ export async function chatAboutApp(
   if (lost && !rejected.length) {
     const again = `${prompt}\n\nYour last answer returned the app unchanged. If the user asked for any change, return the full app with that change applied (use "code" for what the blocks can't do). If they didn't ask for a change, set "app" to null and just reply.`;
     try {
-      turn = await withDeviceFallback(mode, onEvent, (m) => chatTurnOnce(again, m, onEvent));
+      turn = await withDeviceFallback(mode, onEvent, (m) => chatTurnOnce(again, m, onEvent, images));
       changes = edit(turn);
     } catch {
       // Keep the first answer.
@@ -675,11 +678,11 @@ const SAYS_DONE = /\b(i('ve| have)|i)\s+(just\s+)?(added|changed|updated|removed
 /** A reply that says the app was changed. */
 const CLAIMS_CHANGE = /\b(added|add(ing)?|changed|updated|removed|renamed|made|turned|replaced|switched|set|now (has|shows|uses|rolls|is))\b/i;
 
-export async function runAction(prompt: string, ctx: RouteContext): Promise<GenerateResult> {
+export async function runAction(prompt: string, ctx: RouteContext, images?: ImageData[]): Promise<GenerateResult> {
   const problem = appModeProblem(ctx);
   if (problem) throw new Error(problem);
   const mode = await meterCloud(modeFor('action', ctx), ctx);
-  return withDeadline(engine.generate(prompt, { mode, system: ACTION_SYSTEM }), REQUEST_MS).catch(
+  return withDeadline(engine.generate(prompt, { mode, system: ACTION_SYSTEM, images: images?.length ? images : undefined }), REQUEST_MS).catch(
     (e: unknown) => {
       throw e instanceof StalledError ? new Error('The AI didn’t answer within a minute. Try again.') : explainCloudError(e);
     },
@@ -698,13 +701,20 @@ export async function buildCustomHtml(
   errors?: string[],
   /** What's happening right now (and lines written), so the screen shows real steps. */
   onProgress?: (p: HtmlProgress) => void,
+  /** Photos the person attached to this request (a screenshot to match, a sketch, items to add). */
+  images?: ImageData[],
 ): Promise<string> {
   // The design may carry a brief for exactly what to write (see AppSpec.code).
   if (onDeviceOnly) throw new Error('Custom apps need the cloud, and this build runs in offline (on-device only) mode.');
   if (local(ctx)) throw new Error('Custom apps are written by Gemini in the cloud. Connect to the internet and turn off private mode.');
   await meterCloud('only_in_cloud', ctx, true);
-  const prompt = htmlPrompt(request, spec && JSON.stringify({ ...spec, code: undefined }), spec?.code, currentHtml, errors);
-  const baseOpts = { mode: 'only_in_cloud' as const, model: rcString('html_model') };
+  const photos = errors?.length ? undefined : images?.length ? images : undefined;
+  const prompt =
+    htmlPrompt(request, spec && JSON.stringify({ ...spec, code: undefined }), spec?.code, currentHtml, errors) +
+    (photos
+      ? `\n\nThe person attached ${photos.length === 1 ? 'a photo' : `${photos.length} photos`} to this request (shown before this text). Use what it shows: a screenshot or sketch is the layout and look to follow; a list, menu, board or object is content to put in the app. Never embed the photo itself.`
+      : '');
+  const baseOpts = { mode: 'only_in_cloud' as const, model: rcString('html_model'), images: photos };
   /**
    * Streams the code so every step is visible and a dead request is noticed within seconds (no new
    * code for a while). It never gives up by itself: a dropped connection is started again, and the

@@ -14,6 +14,9 @@
  *   voice_input        "false" hides speech input (a kill switch if recognition misbehaves)
  *   sharing            "false" hides app sharing
  *   build_as_code      "false" keeps new apps as blocks only (a kill switch for HTML apps)
+ *   image_model        Gemini model that draws pictures (paid tier only)
+ *   images             "false" turns AI pictures off everywhere (a kill switch for the cost)
+ *   daily_images       pictures one person can draw per day
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
@@ -33,6 +36,10 @@ export const RC_DEFAULTS = {
   sharing: 'true',
   // Development override (tests drive the blocks): EXPO_PUBLIC_BUILD_AS_CODE=false.
   build_as_code: process.env.EXPO_PUBLIC_BUILD_AS_CODE === 'false' ? 'false' : 'true',
+  // Pictures cost a few cents each and need the paid tier: capped per person per day.
+  image_model: 'gemini-3.1-flash-image',
+  images: 'true',
+  daily_images: '10',
 };
 export type RcKey = keyof typeof RC_DEFAULTS;
 

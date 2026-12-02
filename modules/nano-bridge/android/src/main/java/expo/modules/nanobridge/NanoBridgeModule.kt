@@ -3,6 +3,13 @@ package expo.modules.nanobridge
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
+import com.google.firebase.ai.type.ImagePart
+import com.google.firebase.ai.type.ResponseModality
+import com.google.firebase.ai.type.TextPart
+import java.io.ByteArrayOutputStream
 import android.util.Log
 import android.content.pm.ApplicationInfo
 import androidx.core.content.ContextCompat
@@ -56,6 +63,7 @@ class NanoBridgeModule : Module() {
   private var firebaseReady = false
   // Read from several threads at once (status checks while a request starts): must be thread-safe.
   private val models = ConcurrentHashMap<String, GenerativeModel>()
+  private val imageModels = ConcurrentHashMap<String, GenerativeModel>()
 
   override fun definition() = ModuleDefinition {
     Name("NanoBridge")
@@ -232,6 +240,68 @@ class NanoBridgeModule : Module() {
         }
       }
     }
+
+    /** True: this build can send photos to the model and generate images. */
+    Function("supportsImages") { true }
+
+    /**
+     * Runs one prompt with photos (base64 JPEG/PNG) before its text. Photos go in as images
+     * (Bitmaps), the only kind of part Gemini Nano accepts on the device; with a PREFER_* mode the
+     * SDK falls back to the cloud when the phone's model can't read them.
+     */
+    AsyncFunction("generateWithImages") Coroutine {
+        prompt: String, images: List<String>, cloudModel: String, mode: String, system: String?, json: Boolean, modelOption: String ->
+      val bitmaps = images.mapNotNull { decodeBitmap(it) }
+      if (bitmaps.isEmpty()) throw Exception("The photo couldn't be read.")
+      val response = try {
+        model(cloudModel, mode, system, json, modelOption).generateContent(
+          content {
+            bitmaps.forEach { image(it) }
+            text(prompt)
+          },
+        )
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        throw Exception(e.message ?: e.javaClass.simpleName, e)
+      }
+      mapOf(
+        "text" to (response.text ?: ""),
+        "source" to if (response.inferenceSource == InferenceSource.ON_DEVICE) "on_device" else "in_cloud",
+      )
+    }
+
+    /**
+     * Draws a picture with a Gemini image model in the cloud. `references` (base64) are images to
+     * keep consistent with, e.g. the same character on every page. Returns the images as base64
+     * JPEG and any text the model wrote alongside.
+     */
+    AsyncFunction("generateImage") Coroutine { prompt: String, imageModel: String, references: List<String> ->
+      ensureFirebase()
+      val refs = references.mapNotNull { decodeBitmap(it) }
+      val response = try {
+        imageModels.getOrPut(imageModel) {
+          FirebaseAI.getInstance(backend = GenerativeBackend.googleAI()).generativeModel(
+            modelName = imageModel,
+            generationConfig = generationConfig {
+              responseModalities = listOf(ResponseModality.TEXT, ResponseModality.IMAGE)
+            },
+          )
+        }.generateContent(
+          content {
+            refs.forEach { image(it) }
+            text(prompt)
+          },
+        )
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        throw Exception(e.message ?: e.javaClass.simpleName, e)
+      }
+      val parts = response.candidates.firstOrNull()?.content?.parts.orEmpty()
+      val out = parts.filterIsInstance<ImagePart>().map { encodeJpeg(it.image) }
+      mapOf("images" to out, "text" to parts.filterIsInstance<TextPart>().joinToString("\n") { it.text })
+    }
   }
 
   @Synchronized
@@ -295,6 +365,20 @@ class NanoBridgeModule : Module() {
         onDeviceConfig = OnDeviceConfig(mode = inferenceMode(mode), modelOption = modelOptionOf(modelOption)),
       )
     }
+  }
+
+  /** A base64 image (with or without a data: prefix), as a Bitmap; null if it can't be read. */
+  private fun decodeBitmap(b64: String): Bitmap? = try {
+    val bytes = Base64.decode(b64.substringAfter("base64,"), Base64.DEFAULT)
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+  } catch (_: Throwable) {
+    null
+  }
+
+  private fun encodeJpeg(bitmap: Bitmap): String {
+    val out = ByteArrayOutputStream()
+    bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out)
+    return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
   }
 
   /**

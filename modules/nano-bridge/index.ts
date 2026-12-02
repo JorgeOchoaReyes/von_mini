@@ -37,6 +37,20 @@ declare class NanoBridgeModule extends NativeModule<NanoBridgeEvents> {
   ): Promise<{ text: string; source: 'on_device' | 'in_cloud' }>;
   /** The last native crash's stack trace (then forgotten), or null. Newer APKs only. */
   takeNativeCrash?(): string | null;
+  /** True when this build can send photos and generate images. Newer APKs only. */
+  supportsImages?(): boolean;
+  /** One prompt with photos (base64) before its text. Newer APKs only. */
+  generateWithImages?(
+    prompt: string,
+    images: string[],
+    cloudModel: string,
+    mode: string,
+    system: string | null,
+    json: boolean,
+    deviceModel: DeviceModel,
+  ): Promise<{ text: string; source: 'on_device' | 'in_cloud' }>;
+  /** Draws a picture with a Gemini image model; returns base64 JPEGs. Newer APKs only. */
+  generateImage?(prompt: string, imageModel: string, references: string[]): Promise<{ images: string[]; text: string }>;
   /** True when streams send only the new text (`delta`). Newer APKs only. */
   streamsDeltas?(): boolean;
   /** Keeps the app alive in the background while work runs (a foreground service). Newer APKs only. */

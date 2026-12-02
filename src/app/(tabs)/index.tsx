@@ -15,6 +15,9 @@ import { AddShared } from '../../share/AddShared';
 import { AppTile } from '../../ui/AppTile';
 import { ARCADE_IDS, STARTERS } from '../../spec/starters';
 import { MicButton } from '../../voice/MicButton';
+import { attachPhotos } from '../../media/attached';
+import { AttachButton, PhotoTray } from '../../media/PhotoUI';
+import type { Photo } from '../../media/photos';
 import { starredFirst, useStars } from '../../storage/stars';
 import { listApps, newId, pushVersion, saveApp, type SavedApp } from '../../storage/store';
 import {
@@ -125,9 +128,14 @@ export default function Home() {
   const rc = useRemoteConfig();
   const asCode = rc.bool('build_as_code');
 
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [photoError, setPhotoError] = useState<string | null>(null);
   const build = async (text: string) => {
-    const value = text.trim();
+    const attached = photos;
+    const value = text.trim() || (attached.length ? 'An app made from this photo' : '');
     if (!value || building) return;
+    setPhotos([]);
+    setPhotoError(null);
     haptics.medium();
     ai.warmUp();
     setBuilding(value);
@@ -149,8 +157,11 @@ export default function Home() {
       const source = built.source;
       // Asked for code: make sure the design carries a brief, so the custom version gets written.
       // Offline or in private mode the brief waits, and the code is written once the cloud is back.
+      // A photo only helps the code writer, so a build with one always gets a code version.
       const spec =
-        asCode && !built.spec.code ? { ...built.spec, code: `Build it exactly as asked: "${value.slice(0, 400)}"` } : built.spec;
+        (asCode || attached.length) && !built.spec.code
+          ? { ...built.spec, code: `Build it exactly as asked${attached.length ? ', using the attached photo' : ''}: "${value.slice(0, 400)}"` }
+          : built.spec;
       const app: SavedApp = {
         id: newId(),
         request: value,
@@ -160,6 +171,7 @@ export default function Home() {
         updatedAt: Date.now(),
       };
       await saveApp(app);
+      attachPhotos(app.id, attached);
       // Start building the HTML now, not when its screen opens, so it's under way wherever you go.
       if (app.spec.code) void writeCustom(app.id, ai);
       await pushVersion(app.id, spec, [`Built “${spec.name}” from your description.`], 'build', source);
@@ -306,17 +318,32 @@ export default function Home() {
               value={request}
               onChange={setRequest}
               onSubmit={() => build(request)}
-              placeholder="A journal that tags my mood…"
+              placeholder={photos.length ? 'What should the app do with this photo?' : 'A journal that tags my mood…'}
               theme={theme}
               busy={!!building}
               onStop={() => stopBuild.current?.()}
               minHeight={64}
               sendLabel="Build app"
+              attached={photos.length > 0}
               accessory={
-                // Say the idea instead of typing it; the app is built as soon as you stop talking.
-                <MicButton theme={theme} size={40} label="Describe your app out loud" onPartial={setRequest} onFinal={(t) => build(t)} />
+                <View style={styles.accessory}>
+                  {!building && (
+                    <AttachButton
+                      theme={theme}
+                      onPhoto={(p) => {
+                        setPhotoError(null);
+                        setPhotos((cur) => [...cur, p].slice(-3));
+                      }}
+                      onError={setPhotoError}
+                    />
+                  )}
+                  {/* Say the idea instead of typing it; the app is built as soon as you stop talking. */}
+                  <MicButton theme={theme} size={40} label="Describe your app out loud" onPartial={setRequest} onFinal={(t) => build(t)} />
+                </View>
               }
             />
+            {photoError ? <Text style={[type.caption, { color: theme.danger }]}>{photoError}</Text> : null}
+            <PhotoTray photos={photos} onRemove={(i) => setPhotos((cur) => cur.filter((_, j) => j !== i))} theme={theme} />
             <UsageNote theme={theme} />
             {/* Scrolling on phones keeps the hero short; wrapping on wide screens uses the space. */}
             <ScrollView
@@ -461,6 +488,7 @@ export default function Home() {
 
 const styles = StyleSheet.create({
   page: { paddingHorizontal: space(4), gap: space(6), maxWidth: MAX_WIDTH, width: '100%', alignSelf: 'center' },
+  accessory: { flexDirection: 'row', alignItems: 'center', gap: space(1) },
   selectBar: {
     flexDirection: 'row',
     alignItems: 'center',

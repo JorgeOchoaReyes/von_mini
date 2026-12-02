@@ -1,10 +1,21 @@
 // Web engine: Firebase AI Logic JS SDK with hybrid inference.
 // On-device requests run on Chrome's built-in Gemini Nano; cloud requests go to Gemini.
-import { getAI, getGenerativeModel, GoogleAIBackend, InferenceMode, InferenceSource, ThinkingLevel, type GenerativeModel } from 'firebase/ai';
+import { getAI, getGenerativeModel, GoogleAIBackend, InferenceMode, InferenceSource, ResponseModality, ThinkingLevel, type GenerativeModel, type Part } from 'firebase/ai';
 
 import { firebaseApp } from '../firebase/app';
 import { rcString } from '../remote/remoteConfig';
-import type { AIEngine, DeviceStatus, GenerateOptions, InferenceSource as Source } from './types';
+import type { AIEngine, DeviceStatus, GenerateOptions, ImageData, InferenceSource as Source } from './types';
+
+/** A prompt with photos first, as content parts; plain text otherwise. */
+function contentOf(prompt: string, images?: ImageData[]): string | Part[] {
+  if (!images?.length) return prompt;
+  return [
+    ...images.map((i): Part => ({ type: 'inlineData', inlineData: { mimeType: i.mimeType, data: i.data } }) as Part),
+    { type: 'text', text: prompt } as Part,
+  ];
+}
+
+const imageModels = new Map<string, GenerativeModel>();
 
 /** Chrome's built-in Prompt API global (only present in supported desktop Chrome). */
 type LanguageModelGlobal = {
@@ -143,9 +154,30 @@ export const engine: AIEngine = {
     }
   },
 
+  supportsImages() {
+    return true;
+  },
+
+  async generateImage(prompt, { model: name, references }) {
+    let m = imageModels.get(name);
+    if (!m) {
+      m = getGenerativeModel(firebaseAI(), { model: name, generationConfig: { responseModalities: [ResponseModality.TEXT, ResponseModality.IMAGE] } });
+      imageModels.set(name, m);
+    }
+    const response = (await m.generateContent(contentOf(prompt, references))).response;
+    const images = (response.inlineDataParts?.() ?? []).map((p) => ({ mimeType: p.inlineData.mimeType, data: p.inlineData.data }));
+    let text = '';
+    try {
+      text = response.text();
+    } catch {
+      // Only a picture came back.
+    }
+    return { images, text };
+  },
+
   async generate(prompt, options) {
     await assertOnDeviceReady(options, this);
-    const result = await model(options).generateContent(prompt);
+    const result = await model(options).generateContent(contentOf(prompt, options.images));
     return {
       text: result.response.text(),
       source: result.response.inferenceSource === InferenceSource.ON_DEVICE ? 'on_device' : 'in_cloud',
@@ -160,7 +192,7 @@ export const engine: AIEngine = {
   async *stream(prompt, options) {
     await assertOnDeviceReady(options, this);
     const m = model(options);
-    if (typeof m.generateContentStream !== 'function') {
+    if (typeof m.generateContentStream !== 'function' || options.images?.length) {
       yield await this.generate(prompt, options);
       return;
     }
