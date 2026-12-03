@@ -18,6 +18,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -84,6 +85,12 @@ export default function AppScreen() {
   const [selected, setSelected] = useState<string | null>(null);
   const [editingApp, setEditingApp] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
+  // The same actions from the header's ⋯, as a sheet (apps written as code have no footer).
+  const [menuOpen, setMenuOpen] = useState(false);
+  const closeMenus = () => {
+    setActionsOpen(false);
+    setMenuOpen(false);
+  };
   const [sharing, setSharing] = useState(false);
   const rc = useRemoteConfig();
   const [lastChange, setLastChange] = useState<{ changes: string[]; prev: AppSpec } | null>(null);
@@ -214,7 +221,7 @@ export default function AppScreen() {
    */
   const makeCustom = async () => {
     if (!app) return;
-    setActionsOpen(false);
+    closeMenus();
     setError(null);
     await flush();
     const current = (await getApp(app.id)) ?? app;
@@ -261,7 +268,7 @@ export default function AppScreen() {
 
   const remove = () => {
     if (!app) return;
-    setActionsOpen(false);
+    closeMenus();
     confirmDeleteApp(app, goBack);
   };
 
@@ -301,6 +308,76 @@ export default function AppScreen() {
           : ai.deviceStatus === 'available'
             ? 'Auto: on this device with Gemini Nano, the cloud only if it can’t.'
             : 'Auto: this device has no Gemini Nano, so the cloud.');
+
+  // The app's actions: under a block app, and from the ⋯ in the header for every app.
+  const actionsCard = (
+          <Card theme={appTheme} style={{ gap: space(3) }}>
+            <ActionRow
+              icon="color-wand-outline"
+              title={app.html ? 'Rewrite the custom version' : 'Write it as code'}
+              body={
+                canCustom
+                  ? 'Gemini writes it as a custom app in code, in the background. Its AI still runs on-device.'
+                  : ai.locked
+                    ? 'Needs the cloud; this build is on-device only.'
+                    : 'Needs the cloud. Go online and turn off private mode.'
+              }
+              onPress={() => {
+                closeMenus();
+                void makeCustom();
+              }}
+              theme={appTheme}
+              disabled={!canCustom}
+              loading={custom.kind === 'writing'}
+            />
+            {rc.bool('sharing') && (
+              <ActionRow
+                icon="qr-code-outline"
+                title="Share with a QR code or link"
+                body="Sends the design only, never your entries. Works offline: the code carries the whole app."
+                onPress={() => {
+                  closeMenus();
+                  void shareApp();
+                }}
+                theme={appTheme}
+              />
+            )}
+            {app.html ? (
+              <ActionRow
+                icon="code-slash-outline"
+                title="Share the app's code"
+                body="Sends the app's HTML as text, for example to get help when something doesn't look right. No entries or photos."
+                onPress={() => {
+                  closeMenus();
+                  void Share.share({ title: `${app.spec.name}.html`, message: app.html ?? '' }).catch(() => undefined);
+                }}
+                theme={appTheme}
+              />
+            ) : null}
+            {!isStarter(app) && (
+              <ActionRow
+                icon="game-controller-outline"
+                title={inArcade(app) ? 'Remove from Arcade' : 'Show in Arcade'}
+                body={inArcade(app) ? 'It stays in My apps.' : 'Adds it to Your games in the Arcade tab, as well as My apps.'}
+                onPress={() => {
+                  closeMenus();
+                  void toggleArcade();
+                }}
+                theme={appTheme}
+              />
+            )}
+            {canDelete(app) && (
+              <ActionRow
+                icon={isChangedStarter(app) ? 'refresh' : 'trash-outline'}
+                title={isChangedStarter(app) ? 'Reset to the original' : 'Delete this app'}
+                onPress={remove}
+                theme={appTheme}
+                danger
+              />
+            )}
+            {error && <Text style={[type.caption, { color: appTheme.danger }]}>{error}</Text>}
+          </Card>
+  );
 
   const preview = (
     <View style={{ flex: 1, backgroundColor: appTheme.bg }}>
@@ -406,65 +483,7 @@ export default function AppScreen() {
           />
         </View>
 
-        {actionsOpen && (
-          <Card theme={appTheme} style={{ gap: space(3) }}>
-            <ActionRow
-              icon="color-wand-outline"
-              title={app.html ? 'Rewrite the custom version' : 'Write it as code'}
-              body={
-                canCustom
-                  ? 'Gemini writes it as a custom app in code, in the background. Its AI still runs on-device.'
-                  : ai.locked
-                    ? 'Needs the cloud; this build is on-device only.'
-                    : 'Needs the cloud. Go online and turn off private mode.'
-              }
-              onPress={makeCustom}
-              theme={appTheme}
-              disabled={!canCustom}
-              loading={custom.kind === 'writing'}
-            />
-            {rc.bool('sharing') && (
-              <ActionRow
-                icon="qr-code-outline"
-                title="Share with a QR code or link"
-                body="Sends the design only, never your entries. Works offline: the code carries the whole app."
-                onPress={() => void shareApp()}
-                theme={appTheme}
-              />
-            )}
-            {app.html ? (
-              <ActionRow
-                icon="code-slash-outline"
-                title="Share the app's code"
-                body="Sends the app's HTML as text, for example to get help when something doesn't look right. No entries or photos."
-                onPress={() => {
-                  setActionsOpen(false);
-                  void Share.share({ title: `${app.spec.name}.html`, message: app.html ?? '' }).catch(() => undefined);
-                }}
-                theme={appTheme}
-              />
-            ) : null}
-            {!isStarter(app) && (
-              <ActionRow
-                icon="game-controller-outline"
-                title={inArcade(app) ? 'Remove from Arcade' : 'Show in Arcade'}
-                body={inArcade(app) ? 'It stays in My apps.' : 'Adds it to Your games in the Arcade tab, as well as My apps.'}
-                onPress={() => void toggleArcade()}
-                theme={appTheme}
-              />
-            )}
-            {canDelete(app) && (
-              <ActionRow
-                icon={isChangedStarter(app) ? 'refresh' : 'trash-outline'}
-                title={isChangedStarter(app) ? 'Reset to the original' : 'Delete this app'}
-                onPress={remove}
-                theme={appTheme}
-                danger
-              />
-            )}
-            {error && <Text style={[type.caption, { color: appTheme.danger }]}>{error}</Text>}
-          </Card>
-        )}
+        {actionsOpen && !menuOpen && actionsCard}
       </ScrollView>
 
       {/*
@@ -563,6 +582,14 @@ export default function AppScreen() {
   return (
     <>
       <Stack.Screen options={{ headerShown: false }} />
+      {/* The ⋯ in the header: the app's actions as a sheet, for every kind of app. */}
+      <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
+        <Pressable style={styles.sheetBackdrop} onPress={() => setMenuOpen(false)} accessibilityLabel="Close menu">
+          <Pressable style={[styles.sheet, { paddingBottom: insets.bottom + space(3) }]} onPress={() => undefined}>
+            <ScrollView contentContainerStyle={{ padding: space(3) }}>{actionsCard}</ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
       {/* Lift everything above the keyboard (chat box, inspector, the app's own text fields). */}
       <View ref={keyboardRef} style={{ flex: 1, backgroundColor: appTheme.bg, paddingBottom: keyboardInset }}>
         <View
@@ -599,6 +626,7 @@ export default function AppScreen() {
             }}
           />
           {rc.bool('sharing') && <IconButton icon="qr-code-outline" label="Share this app" theme={appTheme} onPress={() => void shareApp()} />}
+          <IconButton icon="ellipsis-horizontal" label="More actions" theme={appTheme} onPress={() => setMenuOpen(true)} />
           <IconButton
             icon="time-outline"
             label="Version history"
@@ -735,6 +763,8 @@ function Tabs({
 }
 
 const styles = StyleSheet.create({
+  sheetBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' },
+  sheet: { maxHeight: '80%', width: '100%', maxWidth: 640, alignSelf: 'center' },
   building: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space(6), gap: space(3) },
   buildSteps: { alignSelf: 'stretch', borderWidth: stroke, borderRadius: radius.lg, padding: space(4) },
   buildingIcon: { width: 88, height: 88, borderRadius: radius.xl, borderWidth: stroke, alignItems: 'center', justifyContent: 'center' },
