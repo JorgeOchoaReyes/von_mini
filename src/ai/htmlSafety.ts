@@ -60,9 +60,22 @@ export function themeNeutrals(html: string): string {
     .replace(/(\sstyle\s*=\s*")([^"]*)(")/gi, (_, open: string, css: string, close: string) => open + swap(css) + close);
 }
 
-/** Everything a generated custom app goes through before it's saved. */
-export function cleanCustomHtml(html: string): string {
-  return themeNeutrals(themeFonts(stripExternal(html)));
+/**
+ * Whether the person asked for a white, black or grey look themselves ("make the grid white",
+ * "#ffffff"). Then those colours are theirs and stay as written, even in dark mode.
+ */
+export function namesNeutralColour(words: string): boolean {
+  if (/\b(white|black|gr[ae]y|silver|monochrome)\b/i.test(words)) return true;
+  return (words.match(/#(?:[0-9a-f]{6}|[0-9a-f]{3})\b/gi) ?? []).some((c) => neutralLightness(c) !== null);
+}
+
+/**
+ * Everything a generated custom app goes through before it's saved. `keepNeutrals` keeps white,
+ * black and grey as written (the person asked for them); otherwise they follow the theme.
+ */
+export function cleanCustomHtml(html: string, keepNeutrals = false): string {
+  const cleaned = themeFonts(stripExternal(html));
+  return keepNeutrals ? cleaned : themeNeutrals(cleaned);
 }
 
 export function stripExternal(html: string): string {

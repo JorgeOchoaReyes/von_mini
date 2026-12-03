@@ -20,7 +20,7 @@ import { parseChatTurn } from './chatTurn';
 import { appSpecJsonSchema, type AppSpec } from '../spec/types';
 import { rcString } from '../remote/remoteConfig';
 import { engine, isQuotaError, retryAfterMs } from './engineSelect';
-import { applyPatches, cleanCustomHtml, isCompleteHtml, joinContinuation } from './htmlSafety';
+import { applyPatches, cleanCustomHtml, isCompleteHtml, joinContinuation, namesNeutralColour, themeNeutrals } from './htmlSafety';
 import { DailyLimitError, reserveCloudRequest } from '../usage/cloudQuota';
 import { chartDaysAsked, isVagueRequest } from './requestRules';
 import {
@@ -825,5 +825,9 @@ export async function buildCustomHtml(
   }
   if (!/<html|<!doctype/i.test(html)) throw new Error('Gemini did not return an HTML document. Try again.');
   if (!isCompleteHtml(html)) throw new Error('The app came out too long and was cut off. Try asking for a slightly simpler version.');
-  return cleanCustomHtml(html);
+  // White, black or grey the person asked for stays as written. Once kept, an app keeps them on
+  // later changes too (its saved CSS still has its own neutrals, which theming would have removed).
+  const keepNeutrals =
+    namesNeutralColour(request) || (!!currentHtml && themeNeutrals(currentHtml) !== currentHtml);
+  return cleanCustomHtml(html, keepNeutrals);
 }
