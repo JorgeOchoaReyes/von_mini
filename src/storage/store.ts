@@ -3,7 +3,9 @@
  * and by localStorage on web, so apps and their data never need the network.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { AppState } from 'react-native';
+
+import { keepImage, readImage } from '../media/photos';
+import { AppState, Platform } from 'react-native';
 
 import type { InferenceSource } from '../ai/types';
 import type { AppSpec } from '../spec/types';
@@ -49,6 +51,8 @@ export interface ChatMessage {
   undone?: boolean;
   /** For a change to an app's code: how writing it went ("1m 42s · 312 lines"). */
   stats?: string;
+  /** user only: photos sent with the message (uris kept on the device). */
+  images?: string[];
 }
 
 const APPS_KEY = 'vm:apps';
@@ -237,15 +241,47 @@ const kvStore = (appId: string) => {
   return kv;
 };
 
-export async function kvGet(appId: string, key: string): Promise<unknown> {
-  const kv = await kvStore(appId);
-  return kv[key] ?? null;
+/**
+ * Pictures an app saves (data URLs: photos, AI drawings) are kept as files on the phone, with
+ * a short marker in the app's storage, so a storybook's pages don't fill its 1 MB.
+ */
+const IMG = 'vmimg:';
+const BIG_IMAGE = 20_000;
+
+function storeImages(v: unknown): unknown {
+  if (typeof v === 'string') {
+    if (v.length < BIG_IMAGE || !v.startsWith('data:image/') || Platform.OS === 'web') return v;
+    const [head, data] = v.split(',', 2);
+    return IMG + keepImage({ mimeType: head.slice(5).split(';')[0], data });
+  }
+  if (Array.isArray(v)) return v.map(storeImages);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, storeImages(x)]));
+  return v;
 }
 
-export async function kvSet(appId: string, key: string, value: unknown): Promise<void> {
+async function loadImages(v: unknown): Promise<unknown> {
+  if (typeof v === 'string') {
+    if (!v.startsWith(IMG)) return v;
+    const img = await readImage(v.slice(IMG.length));
+    return img ? `data:${img.mimeType};base64,${img.data}` : null;
+  }
+  if (Array.isArray(v)) return Promise.all(v.map(loadImages));
+  if (v && typeof v === 'object') {
+    return Object.fromEntries(await Promise.all(Object.entries(v).map(async ([k, x]) => [k, await loadImages(x)] as const)));
+  }
+  return v;
+}
+
+export async function kvGet(appId: string, key: string): Promise<unknown> {
+  const kv = await kvStore(appId);
+  return loadImages(kv[key] ?? null);
+}
+
+export async function kvSet(appId: string, key: string, input: unknown): Promise<void> {
   const kv = await kvStore(appId);
   const k = String(key).slice(0, 100);
   const before = kv[k];
+  const value = storeImages(input);
   kv[k] = value;
   const raw = JSON.stringify(kv);
   if (raw.length > 1_000_000) {

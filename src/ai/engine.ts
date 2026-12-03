@@ -5,6 +5,8 @@ import { rcString } from '../remote/remoteConfig';
 import { getDeviceModel } from './deviceModel';
 import type { AIEngine, DeviceStatus, GenerateChunk } from './types';
 
+const NEEDS_UPDATE = 'Photos and pictures need the newest version of von mini. Install it from the latest release.';
+
 const missing =
   'On-device AI bridge is not available. Run a development build on Android (npx expo run:android); Expo Go cannot load it.';
 
@@ -72,13 +74,36 @@ export const engine: AIEngine = {
     }
   },
 
-  async generate(prompt, { mode, system, json, model }) {
+  supportsImages() {
+    try {
+      return NanoBridge?.supportsImages?.() === true;
+    } catch {
+      return false;
+    }
+  },
+
+  async generateImage(prompt, { model, references }) {
+    if (!NanoBridge?.generateImage) throw new Error(NEEDS_UPDATE);
+    const r = await NanoBridge.generateImage(prompt, model, (references ?? []).map((i) => i.data));
+    return { images: r.images.map((data) => ({ mimeType: 'image/jpeg', data })), text: r.text };
+  },
+
+  async generate(prompt, { mode, system, json, model, images }) {
     if (!NanoBridge) throw new Error(missing);
+    if (images?.length) {
+      if (!NanoBridge.generateWithImages) throw new Error(NEEDS_UPDATE);
+      return NanoBridge.generateWithImages(prompt, images.map((i) => i.data), model ?? rcString('cloud_model'), mode, system ?? null, !!json, getDeviceModel());
+    }
     return NanoBridge.generate(prompt, model ?? rcString('cloud_model'), mode, system ?? null, !!json, getDeviceModel());
   },
 
   async *stream(prompt, options): AsyncIterable<GenerateChunk> {
     if (!NanoBridge) throw new Error(missing);
+    // A prompt with photos is answered in one piece.
+    if (options.images?.length) {
+      yield await this.generate(prompt, options);
+      return;
+    }
     const id = `s${++streamSeq}`;
     const queue: StreamEvent[] = [];
     let notify: (() => void) | null = null;

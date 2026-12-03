@@ -5,6 +5,9 @@
 import { local, runAction, type RouteContext } from '../ai/hybrid';
 import { reportRuntimeError } from '../chat/customJobs';
 import { kvGet, kvSet } from '../storage/store';
+import { drawPicture } from '../media/images';
+import { pickPhoto } from '../media/photos';
+import type { ImageData } from '../ai/types';
 import { voiceReply, type Turn } from '../voice/cascade';
 import { listen } from '../voice/stt';
 import { speak, stopSpeaking } from '../voice/tts';
@@ -14,8 +17,20 @@ import { COMIC_FONT_TTF_BASE64 } from './comicFont';
 export interface BridgeRequest {
   __vm: true;
   id: number;
-  method: 'ai' | 'store.get' | 'store.set' | 'listen' | 'speak' | 'stopSpeaking' | 'converse' | 'error' | 'alive';
+  method: 'ai' | 'store.get' | 'store.set' | 'listen' | 'speak' | 'stopSpeaking' | 'converse' | 'photo' | 'image' | 'error' | 'alive';
   args: unknown[];
+}
+
+/** Images an app passed in (data URLs, one or a list), as base64 for the model; at most 3. */
+function dataUrls(v: unknown): ImageData[] {
+  const list = Array.isArray(v) ? v : v ? [v] : [];
+  return list
+    .filter((x): x is string => typeof x === 'string' && x.startsWith('data:image/'))
+    .slice(0, 3)
+    .map((u) => {
+      const [head, data] = u.split(',', 2);
+      return { mimeType: head.slice(5).split(';')[0], data };
+    });
 }
 
 export function isBridgeRequest(v: unknown): v is BridgeRequest {
@@ -31,7 +46,21 @@ export async function handleBridge(
     switch (req.method) {
       case 'ai': {
         const prompt = String(req.args[0] ?? '').slice(0, 4000);
-        return { ok: true, value: (await runAction(prompt, ctx)).text };
+        const images = dataUrls((req.args[1] as { images?: unknown } | undefined)?.images);
+        return { ok: true, value: (await runAction(prompt, ctx, images)).text };
+      }
+      // A photo from the camera or the library, as a data URL the app can show and keep.
+      case 'photo': {
+        const source = (req.args[0] as { source?: string } | undefined)?.source === 'library' ? 'library' : 'camera';
+        const p = await pickPhoto(source);
+        return { ok: true, value: p ? `data:${p.mimeType};base64,${p.data}` : null };
+      }
+      // A picture drawn by Gemini in the cloud; `reference` images keep a character the same.
+      case 'image': {
+        const prompt = String(req.args[0] ?? '').slice(0, 2000);
+        const refs = dataUrls((req.args[1] as { reference?: unknown } | undefined)?.reference);
+        const pic = await drawPicture(prompt, ctx, refs);
+        return { ok: true, value: `data:${pic.mimeType};base64,${pic.data}` };
       }
       // Voice: the sandboxed app can't reach the microphone or speech engine itself, so the host
       // runs speech-to-text and text-to-speech on its behalf (on-device where possible).
@@ -177,7 +206,9 @@ export const bridgeScript = (post: string) => `
   window.confirm = function(){ return true; };
   window.prompt = function(m, d){ return d == null ? '' : String(d); };
   window.vonmini = {
-    ai: function(prompt){ return call('ai', [prompt]); },
+    ai: function(prompt, opts){ return call('ai', [prompt, opts && opts.images ? { images: opts.images } : undefined]); },
+    photo: function(opts){ return call('photo', [opts || {}]); },
+    image: function(prompt, opts){ return call('image', [String(prompt), opts && opts.reference ? { reference: opts.reference } : {}]); },
     listen: function(){ return call('listen', []); },
     speak: function(text){ return call('speak', [String(text)]); },
     stopSpeaking: function(){ return call('stopSpeaking', []); },

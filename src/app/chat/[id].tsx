@@ -22,6 +22,9 @@ import { Ripples, TypingDots } from '../../ui/motion';
 import { MAX_WIDTH, radius, space, stroke, type, useTheme } from '../../ui/theme';
 import { useKeyboardInset } from '../../ui/useKeyboardInset';
 import { TEXT_RULES, voiceReply } from '../../voice/cascade';
+import { drawPicture, picturesProblem } from '../../media/images';
+import { AttachButton, BubbleImage, PhotoTray } from '../../media/PhotoUI';
+import { readImage, type Photo } from '../../media/photos';
 import { stopSpeaking } from '../../voice/tts';
 import { useListener, useSttSupport } from '../../voice/useVoice';
 
@@ -31,6 +34,10 @@ const PERSONA =
 const SUGGESTIONS = ['Explain black holes simply', 'Plan a 20-minute workout', 'Ideas for a birthday gift', 'Help me write a kind text'];
 
 type Phase = 'idle' | 'listening' | 'thinking' | 'speaking';
+
+/** "Draw a cat astronaut", "make me a picture of…", "paint…": a request for a picture. */
+export const ASKS_FOR_PICTURE =
+  /^\s*(please\s+|can you\s+|could you\s+)?(draw|paint|sketch|illustrate)\b|\b(make|create|generate|draw|design)\s+(me\s+)?(an?\s+|some\s+)?(image|picture|drawing|illustration|portrait|wallpaper|artwork|logo|sticker)s?\b/i;
 
 export default function ChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -47,6 +54,8 @@ export default function ChatScreen() {
   const [draft, setDraft] = useState('');
   const [phase, setPhase] = useState<Phase>('idle');
   const [readAloud, setReadAloud] = useState(false);
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [photoError, setPhotoError] = useState<string | null>(null);
   const signal = useRef<{ aborted: boolean } | null>(null);
   // Voice conversation: after a spoken turn and its reply, listen again until stopped.
   const talking = useRef(false);
@@ -98,14 +107,19 @@ export default function ChatScreen() {
 
   /** Sends a message and streams the reply, speaking it if asked. Resolves true if it finished. */
   const send = useCallback(
-    async (text: string, spoken: boolean): Promise<boolean> => {
-      const message = text.trim();
+    async (text: string, spoken: boolean, attached: Photo[] = []): Promise<boolean> => {
+      const message = text.trim() || (attached.length ? 'What’s in this photo?' : '');
       const c = convoRef.current;
       // One reply at a time (Enter on the web can fire while a reply is still coming).
       if (!message || !c || signal.current) return false;
       haptics.light();
       setDraft('');
-      const history: ChatTurn[] = [...c.turns.filter((t) => !t.error), { role: 'user', text: message, at: Date.now() }];
+      setPhotos([]);
+      setPhotoError(null);
+      const history: ChatTurn[] = [
+        ...c.turns.filter((t) => !t.error),
+        { role: 'user', text: message, at: Date.now(), ...(attached.length ? { images: attached.map((p) => p.uri) } : {}) },
+      ];
       // Show a typing bubble, but store only the message: an empty reply never gets saved.
       update([...history, { role: 'assistant', text: '', at: Date.now() }]);
       saveConversation({ ...c, turns: history }).catch(() => undefined);
@@ -116,7 +130,18 @@ export default function ChatScreen() {
       let partial = '';
       setPhase('thinking');
       try {
+        // "Draw a…": answer with a picture, drawn in the cloud. Attached photos (or the last
+        // picture, for "now make it blue") keep the character or style the same.
+        if (ASKS_FOR_PICTURE.test(message) && !picturesProblem(ai)) {
+          const last = [...c.turns].reverse().find((t) => t.role === 'assistant' && t.images?.length)?.images?.[0];
+          const refs = attached.length ? attached : last ? [await readImage(last)].filter((x): x is NonNullable<typeof x> => !!x) : [];
+          const pic = await drawPicture(message, ai, refs);
+          if (s.aborted) return false;
+          update([...history, { role: 'assistant', text: 'Here it is.', at: Date.now(), source: 'in_cloud', images: [pic.uri] }], true);
+          return true;
+        }
         const r = await voiceReply(history, {
+          images: attached.length ? attached : undefined,
           persona: PERSONA,
           rules: spoken ? undefined : TEXT_RULES,
           ctx: ai,
@@ -240,6 +265,7 @@ export default function ChatScreen() {
                         : { backgroundColor: t.error ? theme.surfaceAlt : theme.surface, borderColor: t.error ? theme.danger : theme.border, borderBottomLeftRadius: 4 },
                     ]}
                   >
+                    {t.images?.map((uri) => <BubbleImage key={uri} uri={uri} theme={theme} />)}
                     {mine ? (
                       <Text selectable style={[type.body, { color: theme.onAccent }]}>
                         {t.text}
@@ -278,7 +304,23 @@ export default function ChatScreen() {
         </View>
       )}
 
+      {photoError ? (
+        <View style={styles.status}>
+          <Text style={[type.caption, { color: theme.danger }]}>{photoError}</Text>
+        </View>
+      ) : null}
+      <PhotoTray photos={photos} onRemove={(i) => setPhotos((cur) => cur.filter((_, j) => j !== i))} theme={theme} />
       <View style={[styles.bar, { borderColor: theme.border, backgroundColor: theme.surface, paddingBottom: keyboardInset ? space(2) : Math.max(insets.bottom, space(2)) }]}>
+        {!busy && phase !== 'listening' && (
+          <AttachButton
+            theme={theme}
+            onPhoto={(p) => {
+              setPhotoError(null);
+              setPhotos((cur) => [...cur, p].slice(-3));
+            }}
+            onError={setPhotoError}
+          />
+        )}
         <View style={[styles.inputWrap, { backgroundColor: theme.surfaceAlt }]}>
           <TextInput
             value={draft}
@@ -299,7 +341,7 @@ export default function ChatScreen() {
             // it's a new line and the button sends.
             {...(Platform.OS === 'web' ? { blurOnSubmit: true } : { submitBehavior: 'newline' as const })}
             onSubmitEditing={() => {
-              void send(draft, false);
+              void send(draft, false, photos);
               setTimeout(() => input.current?.focus(), 50);
             }}
             ref={input}
@@ -308,8 +350,8 @@ export default function ChatScreen() {
         </View>
         {busy ? (
           <IconButton icon="stop" label="Stop" theme={theme} filled onPress={stop} />
-        ) : draft.trim() && phase !== 'listening' ? (
-          <IconButton icon="arrow-up" label="Send" theme={theme} filled onPress={() => void send(draft, false)} />
+        ) : (draft.trim() || photos.length) && phase !== 'listening' ? (
+          <IconButton icon="arrow-up" label="Send" theme={theme} filled onPress={() => void send(draft, false, photos)} />
         ) : (
           <View style={styles.micWrap}>
             <Ripples size={48} color={theme.danger} active={phase === 'listening'} />

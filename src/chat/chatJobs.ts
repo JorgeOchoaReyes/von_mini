@@ -13,6 +13,8 @@ import { CODE_CHANGE } from '../spec/diff';
 import { clearActivity, noteActivity } from '../diagnostics/crashNotes';
 import { notify, notifyIfInBackground } from '../alerts/notifications';
 import { backgroundWork } from '../ai/background';
+import { attachPhotos } from '../media/attached';
+import type { Photo } from '../media/photos';
 import { StoppedError } from '../ai/stoppable';
 import {
   appendMessage,
@@ -90,13 +92,14 @@ function applyEvent(appId: string, e: BuildEvent) {
   emit();
 }
 
-export async function sendMessage(appId: string, text: string, ctx: RouteContext): Promise<void> {
-  const message = text.trim();
+export async function sendMessage(appId: string, text: string, ctx: RouteContext, photos: Photo[] = []): Promise<void> {
+  const message = text.trim() || (photos.length ? 'Use this photo.' : '');
   if (!message || busy.has(appId)) return;
   busy.add(appId);
   // Noted on disk from the first moment, so a crash at any point is explained on the next launch.
   noteActivity(appId, 'reading your message', true);
-  await appendMessage(appId, { role: 'user', text: message });
+  await appendMessage(appId, { role: 'user', text: message, ...(photos.length ? { images: photos.map((p) => p.uri) } : {}) });
+  attachPhotos(appId, photos);
   emit();
   try {
     await flushers.get(appId)?.();
@@ -107,7 +110,7 @@ export async function sendMessage(appId: string, text: string, ctx: RouteContext
       .slice(0, -1)
       .map((m) => ({ role: m.role, text: m.text }));
     // Keeps going if the user switches apps (see background.ts).
-    const turn = backgroundWork('Updating your app…', () => chatAboutApp(app.spec, history, message, ctx, (e) => applyEvent(appId, e)), {
+    const turn = backgroundWork('Updating your app…', () => chatAboutApp(app.spec, history, message, ctx, (e) => applyEvent(appId, e), photos.length ? photos : undefined), {
       resumeNote: { title: `${app.spec.emoji} ${app.spec.name}`, body: 'Your phone paused the change. Open von mini to finish it.', url: `/app/${appId}` },
     });
     stops.set(appId, turn.stop);

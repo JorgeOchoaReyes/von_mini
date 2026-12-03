@@ -493,6 +493,7 @@ export function Composer({
   autoFocus,
   accessory,
   onStop,
+  attached,
 }: {
   value: string;
   onChange(v: string): void;
@@ -507,8 +508,10 @@ export function Composer({
   accessory?: ReactNode;
   /** When set, the send button turns into Stop while `busy`, and calls this. */
   onStop?: () => void;
+  /** Something is attached (a photo), so it can be sent without text. */
+  attached?: boolean;
 }) {
-  const can = !!value.trim() && !busy;
+  const can = (!!value.trim() || !!attached) && !busy;
   const sendPress = usePressScale(0.88);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   // Android: if the keyboard is still composing a word when the parent clears the text (after

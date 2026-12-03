@@ -8,7 +8,7 @@
  */
 import { engine } from '../ai/engineSelect';
 import { appModeProblem, meterCloud, modeFor, type RouteContext } from '../ai/hybrid';
-import type { InferenceSource } from '../ai/types';
+import type { ImageData, InferenceSource } from '../ai/types';
 import { SentenceSpeaker } from './tts';
 
 export interface Turn {
@@ -47,6 +47,8 @@ export interface ReplyOptions {
   signal?: { aborted: boolean };
   /** How to reply; defaults to the spoken rules. */
   rules?: string;
+  /** Photos sent with the last message; the reply then comes in one piece. */
+  images?: ImageData[];
 }
 
 /**
@@ -64,6 +66,7 @@ export async function voiceReply(history: Turn[], o: ReplyOptions): Promise<{ te
     for await (const chunk of engine.stream(conversationPrompt(history), {
       mode,
       system: voiceSystem(o.persona, o.rules),
+      images: o.images,
     })) {
       if (o.signal?.aborted) break;
       text = chunk.text;

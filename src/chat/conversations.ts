@@ -5,6 +5,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { InferenceSource } from '../ai/types';
+import { forgetImage } from '../media/photos';
 import type { Turn } from '../voice/cascade';
 
 export interface ChatTurn extends Turn {
@@ -13,6 +14,8 @@ export interface ChatTurn extends Turn {
   source?: InferenceSource;
   /** The reply failed: `text` is the error to show. */
   error?: boolean;
+  /** Photos sent with a message, or pictures drawn in a reply (uris kept on the device). */
+  images?: string[];
 }
 
 export interface Conversation {
@@ -79,5 +82,9 @@ export function saveConversation(c: Conversation): Promise<void> {
 }
 
 export function deleteConversation(id: string): Promise<void> {
-  return write((all) => all.filter((x) => x.id !== id));
+  return write((all) => {
+    // Its photos and pictures go with it.
+    all.find((x) => x.id === id)?.turns.forEach((t) => t.images?.forEach(forgetImage));
+    return all.filter((x) => x.id !== id);
+  });
 }

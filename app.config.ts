@@ -61,6 +61,15 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         androidSpeechServicePackages: ['com.google.android.as', 'com.google.android.googlequicksearchbox'],
       },
     ],
+    // Photos for the AI: take one with the camera or pick one from the library.
+    [
+      'expo-image-picker',
+      {
+        cameraPermission: 'von mini uses the camera when you take a photo to show the AI.',
+        photosPermission: 'von mini opens your photos when you pick one to show the AI.',
+        microphonePermission: false,
+      },
+    ],
     // Launch screen: the logo on the app's background colour, light and dark.
     [
       'expo-splash-screen',

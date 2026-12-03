@@ -7,6 +7,12 @@ export type InferenceSource = 'on_device' | 'in_cloud';
 /** Gemini Nano availability on this device. */
 export type DeviceStatus = 'available' | 'downloadable' | 'downloading' | 'unavailable' | 'unsupported';
 
+/** A photo or picture as base64 (no data: prefix). */
+export interface ImageData {
+  mimeType: string;
+  data: string;
+}
+
 export interface GenerateOptions {
   mode: InferenceMode;
   /** System instruction for the model. */
@@ -17,6 +23,14 @@ export interface GenerateOptions {
   schema?: object;
   /** Cloud model for this request; defaults to Remote Config's `cloud_model`. */
   model?: string;
+  /** Photos to look at, sent before the prompt. */
+  images?: ImageData[];
+}
+
+export interface GeneratedImages {
+  images: ImageData[];
+  /** Anything the model wrote alongside the picture. */
+  text: string;
 }
 
 export interface GenerateResult {
@@ -56,4 +70,8 @@ export interface AIEngine {
    * so callers can always use this and get progressive output when the platform supports it.
    */
   stream(prompt: string, options: GenerateOptions): AsyncIterable<GenerateChunk>;
+  /** Whether this build can send photos to the model and draw pictures. */
+  supportsImages?(): boolean;
+  /** Draws a picture in the cloud; `references` keep a character or style consistent. */
+  generateImage?(prompt: string, options: { model: string; references?: ImageData[] }): Promise<GeneratedImages>;
 }

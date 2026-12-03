@@ -311,8 +311,25 @@ export const mockEngine: AIEngine = {
     return 'available';
   },
 
+  supportsImages() {
+    return true;
+  },
+
+  /** A small drawn picture standing in for a generated image: the prompt's first words on a card. */
+  async generateImage(prompt: string) {
+    countCall();
+    await sleep(300);
+    const label = prompt.replace(/[<&"]/g, '').slice(0, 28);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><rect width="512" height="512" fill="#3BA7F0"/><circle cx="256" cy="220" r="110" fill="#F5C518"/><text x="256" y="420" font-size="28" text-anchor="middle" fill="#fff">${label}</text></svg>`;
+    return { images: [{ mimeType: 'image/svg+xml', data: btoa(svg) }], text: '' };
+  },
+
   async generate(prompt: string, options: GenerateOptions): Promise<GenerateResult> {
     countCall();
+    if (options.images?.length) {
+      await sleep(200);
+      return { text: `I can see your photo (${options.images.length}). ${prompt.includes('User:') ? 'It looks like a test picture.' : ''}`.trim(), source: 'in_cloud' };
+    }
     // Writing an app's HTML takes a while in the cloud; long enough to see "Building your app…".
     await sleep(options.system?.includes('self-contained mobile-first HTML') ? 1500 : options.json ? 220 : 180);
     deviceCheck(options);
@@ -322,6 +339,11 @@ export const mockEngine: AIEngine = {
   },
 
   async *stream(prompt: string, options: GenerateOptions): AsyncIterable<GenerateChunk> {
+    // Like the real engines: a prompt with photos is answered in one piece.
+    if (options.images?.length && !options.system?.includes('self-contained mobile-first HTML')) {
+      yield await this.generate(prompt, options);
+      return;
+    }
     countCall();
     deviceCheck(options);
     if (prompt.includes('mock-fail')) throw new Error('The AI could not be reached (mock failure).');
