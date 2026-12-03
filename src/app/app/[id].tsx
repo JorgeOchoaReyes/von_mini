@@ -21,6 +21,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -431,6 +432,18 @@ export default function AppScreen() {
                 theme={appTheme}
               />
             )}
+            {app.html ? (
+              <ActionRow
+                icon="code-slash-outline"
+                title="Share the app's code"
+                body="Sends the app's HTML as text, for example to get help when something doesn't look right. No entries or photos."
+                onPress={() => {
+                  setActionsOpen(false);
+                  void Share.share({ title: `${app.spec.name}.html`, message: app.html ?? '' }).catch(() => undefined);
+                }}
+                theme={appTheme}
+              />
+            ) : null}
             {!isStarter(app) && (
               <ActionRow
                 icon="game-controller-outline"
