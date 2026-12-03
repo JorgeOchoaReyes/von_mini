@@ -104,6 +104,7 @@ export default function AIProviderScreen() {
               <Chip key={p.id} label={p.label} selected={p.id === id} onPress={() => pick(p.id)} theme={theme} />
             ))}
           </View>
+          {info.blurb ? <Text style={[type.caption, { color: theme.muted }]}>{info.blurb}</Text> : null}
           {info.kind === 'firebase' ? (
             <Text style={[type.caption, { color: theme.muted }]}>
               The built-in Gemini, through Firebase AI Logic. Free up to the daily allowance; pick its models under Settings → Models.
@@ -117,14 +118,14 @@ export default function AIProviderScreen() {
 
         {info.kind !== 'firebase' && (
           <Card theme={theme} style={{ gap: space(3) }}>
-            {id === 'custom' && (
+            {info.ownServer && (
               <Field
                 theme={theme}
                 label="Server address"
                 value={settings.baseUrl ?? ''}
                 placeholder={info.baseUrl}
                 onChange={(v) => setProviderSettings(id, { baseUrl: v })}
-                hint="The address that ends in /v1, for example http://192.168.1.20:11434/v1 for Ollama on your computer."
+                hint={`Usually ends in /v1. From a phone, use your computer’s address on your Wi-Fi (like ${info.baseUrl.replace('localhost', '192.168.1.20')}), not localhost. Plain http:// addresses need the newest APK on Android.`}
               />
             )}
             <Field

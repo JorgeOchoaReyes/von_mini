@@ -50,7 +50,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-router',
     'expo-status-bar',
     // Gemini Nano on Android (AICore / ML Kit GenAI) requires API 26+.
-    ['expo-build-properties', { android: { minSdkVersion: 26 } }],
+    // usesCleartextTraffic: an AI server on the person's own Wi-Fi (Ollama, LM Studio, a LiteLLM proxy)
+    // is usually plain http://, which Android blocks unless the app allows it.
+    ['expo-build-properties', { android: { minSdkVersion: 26, usesCleartextTraffic: true } }],
     // Voice chat: microphone + speech recognition permissions, and visibility of the speech
     // services (Android System Intelligence hosts the on-device recognizer).
     [

@@ -15,7 +15,23 @@ import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 import { useSyncExternalStore } from 'react';
 
-export type ProviderId = 'gemini' | 'openai' | 'anthropic' | 'google' | 'openrouter' | 'custom';
+export type ProviderId =
+  | 'gemini'
+  | 'openrouter'
+  | 'openai'
+  | 'anthropic'
+  | 'google'
+  | 'deepseek'
+  | 'groq'
+  | 'mistral'
+  | 'together'
+  | 'fireworks'
+  | 'cerebras'
+  | 'deepinfra'
+  | 'litellm'
+  | 'ollama'
+  | 'lmstudio'
+  | 'custom';
 /** The API a provider speaks. */
 export type ProviderKind = 'firebase' | 'openai' | 'anthropic';
 
@@ -31,10 +47,16 @@ export interface ProviderInfo {
   needsKey: boolean;
   /** Supports OpenAI's `response_format: json_object`. */
   jsonMode?: boolean;
+  /** The server address is the person's own (a proxy or a model on their computer). */
+  ownServer?: boolean;
+  /** One line under the chips: what it is and why pick it. */
+  blurb?: string;
 }
 
 export const PROVIDERS: ProviderInfo[] = [
   { id: 'gemini', label: 'von mini (Gemini)', kind: 'firebase', baseUrl: '', needsKey: false },
+  // Many models, one key, including very cheap and free ones.
+  { id: 'openrouter', label: 'OpenRouter', kind: 'openai', baseUrl: 'https://openrouter.ai/api/v1', keyHelp: 'openrouter.ai → Keys', needsKey: true, blurb: 'Hundreds of models with one key, including free and very cheap ones (look for “:free”).' },
   { id: 'openai', label: 'OpenAI', kind: 'openai', baseUrl: 'https://api.openai.com/v1', keyHelp: 'platform.openai.com → API keys', needsKey: true, jsonMode: true },
   { id: 'anthropic', label: 'Anthropic', kind: 'anthropic', baseUrl: 'https://api.anthropic.com/v1', keyHelp: 'console.anthropic.com → API keys', needsKey: true },
   {
@@ -45,9 +67,21 @@ export const PROVIDERS: ProviderInfo[] = [
     keyHelp: 'aistudio.google.com → Get API key',
     needsKey: true,
     jsonMode: true,
+    blurb: 'Gemini on your own key, with a free tier.',
   },
-  { id: 'openrouter', label: 'OpenRouter', kind: 'openai', baseUrl: 'https://openrouter.ai/api/v1', keyHelp: 'openrouter.ai → Keys', needsKey: true },
-  { id: 'custom', label: 'Other (OpenAI-compatible)', kind: 'openai', baseUrl: 'http://localhost:11434/v1', keyHelp: 'Ollama, LM Studio, Groq, Together… any server with /chat/completions', needsKey: false },
+  // Cheap, fast inference.
+  { id: 'deepseek', label: 'DeepSeek', kind: 'openai', baseUrl: 'https://api.deepseek.com/v1', keyHelp: 'platform.deepseek.com → API keys', needsKey: true, jsonMode: true, blurb: 'Strong coding models at a very low price.' },
+  { id: 'groq', label: 'Groq', kind: 'openai', baseUrl: 'https://api.groq.com/openai/v1', keyHelp: 'console.groq.com → API Keys', needsKey: true, jsonMode: true, blurb: 'Very fast open models, with a free tier.' },
+  { id: 'mistral', label: 'Mistral', kind: 'openai', baseUrl: 'https://api.mistral.ai/v1', keyHelp: 'console.mistral.ai → API keys', needsKey: true, jsonMode: true, blurb: 'Cheap, capable models, with a free tier.' },
+  { id: 'together', label: 'Together', kind: 'openai', baseUrl: 'https://api.together.xyz/v1', keyHelp: 'api.together.ai → API keys', needsKey: true, blurb: 'Cheap open models (Llama, Qwen, DeepSeek…).' },
+  { id: 'fireworks', label: 'Fireworks', kind: 'openai', baseUrl: 'https://api.fireworks.ai/inference/v1', keyHelp: 'fireworks.ai → API keys', needsKey: true, blurb: 'Fast, cheap open models.' },
+  { id: 'cerebras', label: 'Cerebras', kind: 'openai', baseUrl: 'https://api.cerebras.ai/v1', keyHelp: 'cloud.cerebras.ai → API keys', needsKey: true, blurb: 'Extremely fast open models, with a free tier.' },
+  { id: 'deepinfra', label: 'DeepInfra', kind: 'openai', baseUrl: 'https://api.deepinfra.com/v1/openai', keyHelp: 'deepinfra.com → API keys', needsKey: true, blurb: 'Low-cost open models.' },
+  // The person's own server.
+  { id: 'litellm', label: 'LiteLLM', kind: 'openai', baseUrl: 'http://localhost:4000/v1', keyHelp: 'Your LiteLLM proxy’s key (master or virtual key)', needsKey: false, ownServer: true, blurb: 'Your own LiteLLM proxy: any provider behind one address, with your budgets and routing.' },
+  { id: 'ollama', label: 'Ollama', kind: 'openai', baseUrl: 'http://localhost:11434/v1', needsKey: false, ownServer: true, blurb: 'Models running on your own computer. Use its address on your Wi-Fi, not localhost, from a phone.' },
+  { id: 'lmstudio', label: 'LM Studio', kind: 'openai', baseUrl: 'http://localhost:1234/v1', needsKey: false, ownServer: true, blurb: 'Models running on your own computer. Use its address on your Wi-Fi, not localhost, from a phone.' },
+  { id: 'custom', label: 'Other (OpenAI-compatible)', kind: 'openai', baseUrl: 'http://localhost:8000/v1', keyHelp: 'Any server with /chat/completions', needsKey: false, ownServer: true },
 ];
 
 export const providerInfo = (id: ProviderId) => PROVIDERS.find((p) => p.id === id) ?? PROVIDERS[0];
@@ -165,6 +199,7 @@ export function providerProblem(id: ProviderId): string | null {
   const s = providerSettings(id);
   if (info.needsKey && !providerKey(id)) return 'Add your API key.';
   if (id === 'custom' && !s.baseUrl?.trim()) return 'Add the server address.';
+  if (!/^https?:\/\/\S+$/i.test((s.baseUrl?.trim() || info.baseUrl).trim())) return 'The server address should start with http:// or https://.';
   if (!s.chatModel || !s.buildModel) return 'Pick a model for chat and one for building apps.';
   return null;
 }

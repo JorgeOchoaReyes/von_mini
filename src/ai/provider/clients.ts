@@ -35,7 +35,12 @@ function headers(info: ProviderInfo, key: string): Record<string, string> {
       'content-type': 'application/json',
     };
   }
-  return { ...(key ? { authorization: `Bearer ${key}` } : {}), 'content-type': 'application/json' };
+  return {
+    ...(key ? { authorization: `Bearer ${key}` } : {}),
+    'content-type': 'application/json',
+    // OpenRouter shows the app's name on its activity page.
+    ...(info.id === 'openrouter' ? { 'x-title': 'von mini' } : {}),
+  };
 }
 
 /** A failed request as an error people can act on. */
