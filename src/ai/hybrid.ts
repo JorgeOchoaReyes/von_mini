@@ -10,7 +10,7 @@
  * Builds prefer the cloud for quality but still succeed on Nano offline; everything users do
  * inside their apps prefers the device, so their data stays local and costs nothing.
  */
-import { withLatestChange } from './brief';
+import { briefEarlier, withLatestChange } from './brief';
 import { kindOf, storyBrief } from './kind';
 import { onDeviceOnly } from '../config';
 import { describeChanges } from '../spec/diff';
@@ -701,6 +701,10 @@ export async function runAction(prompt: string, ctx: RouteContext, images?: Imag
 export type HtmlStage = 'reading' | 'planning' | 'coding' | 'shortening' | 'reconnecting';
 export type HtmlProgress = { stage: HtmlStage; lines: number };
 
+/** Said on the second try, when a change named a colour that the code didn't use. */
+const NAMED_COLOUR_AGAIN =
+  'IMPORTANT: the person named a colour, and the last attempt left it out: the CSS still uses theme variables (var(--vm-surface), var(--vm-surface-alt), var(--vm-text)) where that colour belongs, whatever the comments say. Write the whole file. Put the named colour as a literal CSS value (such as #ffffff or #000000) on every rule for those elements, including their selected, highlighted and given states, with readable text on it. If those elements are <button>s, also give them box-shadow:none and border-radius:0 so they read as plain cells.';
+
 export async function buildCustomHtml(
   request: string,
   ctx: RouteContext,
@@ -825,9 +829,26 @@ export async function buildCustomHtml(
   }
   if (!/<html|<!doctype/i.test(html)) throw new Error('Gemini did not return an HTML document. Try again.');
   if (!isCompleteHtml(html)) throw new Error('The app came out too long and was cut off. Try asking for a slightly simpler version.');
+  // The person's own words: the app's idea, plus (for a change) what they asked in its chat. The
+  // chat lives in the design brief, not in `request`.
+  const brief = spec?.code ?? '';
+  const latest = brief.match(/\n\nLatest change(?: #\d+)?: ([\s\S]*)$/)?.[1] ?? '';
+  const chatSaid = (briefEarlier(brief) ?? '').split('\n').filter((l) => l.startsWith('User:')).join('\n');
+  // A change that names white, black or grey must put it in the CSS. When it doesn't, the model
+  // trusted a comment claiming it was already done (the rule uses a theme variable instead):
+  // write the file once more, told so.
+  if (currentHtml && namesNeutralColour(latest) && themeNeutrals(html) === html) {
+    console.warn('The change named a colour the code did not use; writing it again');
+    try {
+      const again = await writeWhole(`${prompt}\n\n${NAMED_COLOUR_AGAIN}`, 'reading');
+      if (/<html|<!doctype/i.test(again) && isCompleteHtml(again)) html = again;
+    } catch (e) {
+      console.warn('Second try for the named colour failed', e);
+    }
+  }
   // White, black or grey the person asked for stays as written. Once kept, an app keeps them on
   // later changes too (its saved CSS still has its own neutrals, which theming would have removed).
   const keepNeutrals =
-    namesNeutralColour(request) || (!!currentHtml && themeNeutrals(currentHtml) !== currentHtml);
+    namesNeutralColour(`${request}\n${latest}\n${chatSaid}`) || (!!currentHtml && themeNeutrals(currentHtml) !== currentHtml);
   return cleanCustomHtml(html, keepNeutrals);
 }

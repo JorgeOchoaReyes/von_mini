@@ -313,6 +313,27 @@ export default function AppScreen() {
   const actionsCard = (
           <Card theme={appTheme} style={{ gap: space(3) }}>
             <ActionRow
+              icon={starred ? 'star' : 'star-outline'}
+              title={starred ? 'Unstar this app' : 'Star this app'}
+              body={starred ? 'It stays at the top of My apps until you unstar it.' : 'Keeps it at the top of My apps.'}
+              onPress={() => {
+                closeMenus();
+                toggleStar(app.id);
+              }}
+              theme={appTheme}
+              color={starred ? STAR : undefined}
+            />
+            <ActionRow
+              icon="time-outline"
+              title="Version history"
+              body="Every change, in plain words. Restore any earlier version."
+              onPress={() => {
+                closeMenus();
+                setTab('history');
+              }}
+              theme={appTheme}
+            />
+            <ActionRow
               icon="color-wand-outline"
               title={app.html ? 'Rewrite the custom version' : 'Write it as code'}
               body={
@@ -615,34 +636,8 @@ export default function AppScreen() {
               onPress={() => router.push('/settings')}
             />
           )}
-          <IconButton
-            icon={starred ? 'star' : 'star-outline'}
-            label={starred ? 'Unstar this app' : 'Star this app'}
-            theme={appTheme}
-            color={starred ? STAR : undefined}
-            onPress={() => {
-              haptics.tap();
-              toggleStar(app.id);
-            }}
-          />
           {rc.bool('sharing') && <IconButton icon="qr-code-outline" label="Share this app" theme={appTheme} onPress={() => void shareApp()} />}
           <IconButton icon="ellipsis-horizontal" label="More actions" theme={appTheme} onPress={() => setMenuOpen(true)} />
-          <IconButton
-            icon="time-outline"
-            label="Version history"
-            theme={appTheme}
-            filled={tab === 'history'}
-            onPress={() => setTab('history')}
-          />
-          {canDelete(app) && (
-            <IconButton
-              icon={isChangedStarter(app) ? 'refresh' : 'trash-outline'}
-              label={isChangedStarter(app) ? 'Reset to the original' : 'Delete this app'}
-              theme={appTheme}
-              color={appTheme.danger}
-              onPress={remove}
-            />
-          )}
         </View>
 
         {wide ? (
@@ -687,6 +682,7 @@ function ActionRow({
   disabled,
   loading,
   danger,
+  color: tint,
 }: {
   icon: IconName;
   title: string;
@@ -696,8 +692,10 @@ function ActionRow({
   disabled?: boolean;
   loading?: boolean;
   danger?: boolean;
+  /** The icon's colour, when it isn't the accent (a gold star). */
+  color?: string;
 }) {
-  const color = danger ? theme.danger : theme.accent;
+  const color = danger ? theme.danger : (tint ?? theme.accent);
   return (
     <Pressable
       accessibilityRole="button"

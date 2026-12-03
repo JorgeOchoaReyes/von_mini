@@ -436,7 +436,9 @@ function respond(prompt: string, options: GenerateOptions): string {
       return `<<<<<<< SEARCH\n</body>\n=======\n<div class="vm-card">Change applied: ${asked}</div></body>\n>>>>>>> REPLACE`;
     }
     const html = !repair && /mock-grow/.test(prompt) ? MOCK_GROW_HTML : !repair && /mock-flood/.test(prompt) ? MOCK_FLOOD_HTML.replace('window.__vmErrFlood', /mock-flood-err/.test(prompt) ? 'true' : 'false') : !repair && /buggy/i.test(prompt) ? MOCK_BUGGY_HTML : MOCK_HTML;
-    return '```html\n' + (asked ? html.replace('</body>', `<div class="vm-card">Change applied: ${asked}</div></body>`) : html) + '\n```';
+    // Told that a named colour was left out: this time it goes in, as the real model does.
+    const colour = prompt.includes('the last attempt left it out') ? '<style>.mock-cell{background-color:#ffffff;color:#000000}</style>' : '';
+    return '```html\n' + (asked ? html.replace('</body>', `${colour}<div class="vm-card">Change applied: ${asked}</div></body>`) : html) + '\n```';
   }
   if (options.system?.includes('{"reply":string')) return chatTurn(prompt);
   if (options.system?.includes('Classify')) return '{"intent":"change"}';

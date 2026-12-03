@@ -235,5 +235,5 @@ export const ACTION_SYSTEM =
 /** The same rules, but answering a change with edit blocks instead of a whole new file. */
 export const HTML_PATCH_SYSTEM = HTML_SYSTEM.replace(
   '- Output ONLY the HTML document, starting with <!doctype html>.',
-  '- You are changing an app that already exists: output ONLY edit blocks (SEARCH/REPLACE) as the user message explains, or the whole file only if the change needs most of it rewritten.',
+  '- You are changing an app that already exists: output ONLY edit blocks (SEARCH/REPLACE) as the user message explains, or the whole file only if the change needs most of it rewritten.\n- Comments in the file say what was intended, not what the code does, and can be wrong ("white as requested" over a rule that sets var(--vm-surface)). Check the actual rules, and when the person asks again for something the file claims to do, the file does not do it yet: change the code.',
 ).replace(/\n- Plan before you code:[^\n]*/, '');
