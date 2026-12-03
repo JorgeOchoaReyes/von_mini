@@ -14,6 +14,8 @@
 import { rcString } from '../remote/remoteConfig';
 import { engine as platformEngine } from './engine';
 import { mockEngine, mockEnabled } from './mockEngine';
+import { isHtmlWriter, streamFrom } from './provider/clients';
+import { activeProvider, providerReady, type ActiveProvider } from './provider/store';
 import type { AIEngine, GenerateChunk, GenerateOptions } from './types';
 
 /** The cloud says this model's request quota (per minute or per day) is used up. */
@@ -121,4 +123,78 @@ function withQuotaFallback(base: AIEngine): AIEngine {
   };
 }
 
-export const engine: AIEngine = withQuotaFallback(mockEnabled ? mockEngine : platformEngine);
+/** Which of the provider's two models a request needs: chat, or building and changing apps. */
+function providerModel(p: ActiveProvider, o: GenerateOptions): string {
+  // App designs and edits ask for JSON; the code writer names its own (stronger) model.
+  return o.json || o.model || isHtmlWriter(o.system) ? p.buildModel : p.chatModel;
+}
+
+/**
+ * Sends cloud requests to the person's own provider when they've set one up (Settings → AI
+ * provider), keeping Gemini Nano for everything on-device:
+ * - only_on_device (offline, private mode): Nano, as always;
+ * - prefer_on_device: Nano when it's ready, otherwise (or if it fails) the provider;
+ * - prefer_in_cloud: the provider, and Nano if the provider fails;
+ * - only_in_cloud (writing code): the provider only; Nano can't write a whole app.
+ * The built-in Gemini is never used as a silent fallback, so nothing is counted or charged there.
+ */
+function withProvider(base: AIEngine): AIEngine {
+  type Step = 'nano' | 'provider';
+  const plan = async (o: GenerateOptions): Promise<{ p: ActiveProvider; steps: Step[] } | null> => {
+    await providerReady;
+    const p = activeProvider();
+    if (!p || o.mode === 'only_on_device') return null;
+    if (o.mode === 'only_in_cloud') return { p, steps: ['provider'] };
+    const nano = (await base.status().catch(() => 'unavailable')) === 'available';
+    if (o.mode === 'prefer_on_device') return { p, steps: nano ? ['nano', 'provider'] : ['provider'] };
+    return { p, steps: nano ? ['provider', 'nano'] : ['provider'] };
+  };
+  const onDevice = (o: GenerateOptions): GenerateOptions => ({ ...o, mode: 'only_on_device' });
+  return {
+    ...base,
+    async generate(prompt, o) {
+      const route = await plan(o);
+      if (!route) return base.generate(prompt, o);
+      let last: unknown;
+      for (const step of route.steps) {
+        try {
+          if (step === 'nano') return await base.generate(prompt, onDevice(o));
+          let text = '';
+          for await (const c of streamFrom(route.p, providerModel(route.p, o), prompt, o)) text = c.text;
+          return { text, source: 'in_cloud' as const };
+        } catch (e) {
+          last = e;
+          // An answer cut off by the output limit is the caller's to handle, not a reason to switch.
+          if (/MAX_TOKENS/.test(e instanceof Error ? e.message : '')) throw e;
+        }
+      }
+      throw last;
+    },
+    async *stream(prompt, o): AsyncIterable<GenerateChunk> {
+      const route = await plan(o);
+      if (!route) {
+        yield* base.stream(prompt, o);
+        return;
+      }
+      let last: unknown;
+      for (const step of route.steps) {
+        let yielded = false;
+        try {
+          const source = step === 'nano' ? base.stream(prompt, onDevice(o)) : streamFrom(route.p, providerModel(route.p, o), prompt, o);
+          for await (const chunk of source) {
+            yielded = true;
+            yield chunk;
+          }
+          return;
+        } catch (e) {
+          // Once text has been shown, switching models would restart the answer: let it fail.
+          if (yielded) throw e;
+          last = e;
+        }
+      }
+      throw last;
+    },
+  };
+}
+
+export const engine: AIEngine = withProvider(withQuotaFallback(mockEnabled ? mockEngine : platformEngine));

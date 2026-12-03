@@ -406,6 +406,8 @@ export function ChatPanel({
                 label="Say a change or a question"
                 onPartial={setDraft}
                 onFinal={(t) => send(t, true)}
+                // Say why the mic didn't work (permission, no offline speech model…), not nothing.
+                onError={setPhotoError}
               />
             </View>
           }

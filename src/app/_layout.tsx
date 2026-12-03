@@ -58,6 +58,7 @@ export default function RootLayout() {
         <Stack.Screen name="app/[id]" options={{ title: '' }} />
         <Stack.Screen name="s/[id]" options={{ title: 'Shared app' }} />
         <Stack.Screen name="chat/[id]" options={{ title: 'Chat' }} />
+        <Stack.Screen name="ai-provider" options={{ title: 'AI provider' }} />
       </Stack>
     </AIProvider>
   );

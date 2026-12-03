@@ -11,6 +11,7 @@
  * inside their apps prefers the device, so their data stays local and costs nothing.
  */
 import { briefEarlier, withLatestChange } from './brief';
+import { activeProvider, providerReady } from './provider/store';
 import { kindOf, storyBrief } from './kind';
 import { onDeviceOnly } from '../config';
 import { describeChanges } from '../spec/diff';
@@ -160,6 +161,9 @@ function checkLocal(ctx: RouteContext) {
  */
 export async function meterCloud(mode: InferenceMode, ctx: RouteContext, cloudOnly = false): Promise<InferenceMode> {
   if (mode !== 'only_in_cloud' && mode !== 'prefer_in_cloud') return mode;
+  // On the person's own key: their provider, their bill. Nothing to count here.
+  await providerReady;
+  if (activeProvider()) return mode;
   if (await reserveCloudRequest()) return mode;
   if (!cloudOnly && ctx.deviceStatus === 'available') return 'only_on_device';
   throw new DailyLimitError();
