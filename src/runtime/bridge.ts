@@ -248,6 +248,7 @@ export function baseCss(t: HtmlTheme) {
 @font-face{font-family:"VM Comic";src:url(data:font/ttf;base64,${COMIC_FONT_TTF_BASE64}) format("truetype");font-display:block}
 :root{--vm-bg:${t.bg};--vm-surface:${t.surface};--vm-surface-alt:${t.surfaceAlt};--vm-text:${t.text};--vm-muted:${t.muted};--vm-subtle:${t.subtle};--vm-border:${t.border};--vm-danger:${t.danger};--vm-success:${t.success};--vm-accent:${t.accent};--vm-accent-soft:${t.accentSoft};--vm-on-accent:${t.onAccent};--vm-stroke:3px;--vm-shadow:4px 4px 0 ${t.border};--vm-shadow-sm:3px 3px 0 ${t.border};--vm-radius:14px;--vm-display:"VM Comic",Impact,"Arial Black",sans-serif;--vm-font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color-scheme:${t.scheme}}
 *{box-sizing:border-box}
+:root{color-scheme:${t.scheme === 'dark' ? 'dark' : 'light'}}
 html{overflow-x:hidden;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 html,body{margin:0;min-height:100%;background:var(--vm-bg);color:var(--vm-text);font:16px/1.5 var(--vm-font);-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 body{padding:10px 10px 32px !important;max-width:720px;margin:0 auto;overflow-wrap:anywhere}
@@ -303,6 +304,8 @@ pre,code{white-space:pre-wrap;overflow-wrap:anywhere}
 export function wrapHtml(html: string, script: string, theme: HtmlTheme, seed: Record<string, unknown> = {}): string {
   // What the app saved in localStorage last time, in place before its own scripts run.
   const seedJs = `window.__vmSeed=${JSON.stringify(seed).replace(/</g, '\\u003c')};`;
-  const head = `<meta http-equiv="Content-Security-Policy" content="${CSP}"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"><style>${baseCss(theme)}</style><script>${seedJs}${script}</script>`;
+  // Says which mode the page is drawn in, so the browser never darkens a light colour the app
+  // chose (or lightens a dark one), and its own controls match.
+  const head = `<meta http-equiv="Content-Security-Policy" content="${CSP}"><meta name="color-scheme" content="${theme.scheme === 'dark' ? 'dark' : 'light'}"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"><style>${baseCss(theme)}</style><script>${seedJs}${script}</script>`;
   return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => m + head) : head + html;
 }
