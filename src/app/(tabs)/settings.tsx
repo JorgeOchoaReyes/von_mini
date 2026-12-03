@@ -8,7 +8,10 @@
 import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { router } from 'expo-router';
+
 import { useAI } from '../../ai/AIContext';
+import { activeProvider, useProviders } from '../../ai/provider/store';
 import { DEVICE_MODELS, type DeviceModel } from '../../ai/deviceModel';
 import type { DeviceStatus } from '../../ai/types';
 import { Button, Card, Icon, Segmented, StatusBanner, type IconName } from '../../ui/components';
@@ -65,6 +68,8 @@ export default function Settings() {
   const rc = useRemoteConfig();
   const insets = useSafeAreaInsets();
   const schemePref = useSchemePref();
+  useProviders(); // re-render when the provider changes
+  const provider = activeProvider();
 
   return (
     <>
@@ -157,9 +162,21 @@ export default function Settings() {
         <NotificationsCard theme={theme} />
 
         <Card theme={theme} style={{ gap: space(3) }}>
-          <Text style={[type.headline, { color: theme.text }]}>Models</Text>
-          <ModelSettingsCard theme={theme} />
+          <Text style={[type.headline, { color: theme.text }]}>AI provider</Text>
+          <Text style={[type.caption, { color: theme.muted }]}>
+            {provider
+              ? `${provider.info.label}, on your own key. Chat: ${provider.chatModel} · Building: ${provider.buildModel}. Gemini Nano still runs on-device.`
+              : 'The built-in Gemini, free up to the daily allowance. Or use your own key for OpenAI, Anthropic, Google AI Studio, OpenRouter or a local server.'}
+          </Text>
+          <Button label="Choose AI provider" icon="key-outline" variant="secondary" theme={theme} onPress={() => router.push('/ai-provider')} />
         </Card>
+
+        {!provider && (
+          <Card theme={theme} style={{ gap: space(3) }}>
+            <Text style={[type.headline, { color: theme.text }]}>Models</Text>
+            <ModelSettingsCard theme={theme} />
+          </Card>
+        )}
 
         <Card theme={theme} style={{ gap: space(3) }}>
           <Text style={[type.headline, { color: theme.text }]}>Voice</Text>
