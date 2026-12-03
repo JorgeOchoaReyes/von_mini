@@ -11,6 +11,7 @@
  * inside their apps prefers the device, so their data stays local and costs nothing.
  */
 import { withLatestChange } from './brief';
+import { kindOf, storyBrief } from './kind';
 import { onDeviceOnly } from '../config';
 import { describeChanges } from '../spec/diff';
 import { sanitizeSpec, extractJson } from '../spec/validate';
@@ -112,7 +113,7 @@ export const ASKS_FOR_CODE_VERSION =
 
 const dropCode = ({ code: _drop, ...rest }: AppSpec): AppSpec => rest;
 /** Things custom code can't do either: it runs alone on the phone (no internet, camera, people). */
-const NO_CODE_TOPIC = /\b(weather|forecast|stocks?|crypto|bitcoin|live prices?|prices? live|news|photos?|pictures?|camera|selfies?|filters?|social|followers|feed)\b/i;
+const NO_CODE_TOPIC = /\b(weather|forecast|stocks?|crypto|bitcoin|live prices?|prices? live|news|social|followers|feed)\b/i;
 /** Requests a built-in game already covers. */
 const BUILT_IN_GAME = /\b(tetris|falling blocks?|block (drop|stack)|subway|runner|dodge|snake|flappy|bird|brick|breakout|arkanoid|space ?shooter|shooter|invaders?|aliens?|galaga|catch(ing|er)?|whack|mole)\b/i;
 
@@ -131,6 +132,13 @@ const NEEDS_CODE =
 export const ADDS_CODE_ONLY_FEATURE = /\b(add|put|include|give( me)?|need|want|with)\b.{0,60}\b(timer|countdown|stopwatch|pomodoro)s?\b/i;
 
 export function settleCode(request: string, spec: AppSpec): AppSpec {
+  // A story (picture book, manga, written, animated) is never a game: no game blocks, and always
+  // the custom version, briefed with its style so the code writer builds the right kind.
+  if (kindOf(request) === 'story') {
+    const components = spec.components.filter((c) => c.type !== 'game');
+    const brief = storyBrief(request) + (spec.code && !/\bgame\b/i.test(spec.code) ? `. ${spec.code}` : '');
+    return { ...spec, components, code: brief.slice(0, 900) };
+  }
   if (!spec.code && NEEDS_CODE.test(request) && !NO_CODE_TOPIC.test(request)) return { ...spec, code: `Build it exactly as asked: "${request.slice(0, 400)}"` };
   if (!spec.code || ASKS_CODE.test(request)) return spec;
   if (isVagueRequest(request)) return dropCode(spec);
