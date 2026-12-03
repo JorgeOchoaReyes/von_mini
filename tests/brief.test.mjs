@@ -34,3 +34,10 @@ test('no chat, no chat section', () => {
   assert.equal(briefEarlier(b), undefined);
   assert.doesNotMatch(htmlPrompt('x', '{}', b, '<html></html>'), /chat so far/);
 });
+
+test('a colour the person names is applied literally and must win over the theme', () => {
+  const b = withLatestChange('A sudoku game.', 'Make each grid cell white');
+  const prompt = htmlPrompt('x', '{}', b, '<html></html>');
+  assert.match(prompt, /literal CSS colour, never a theme variable/);
+  assert.match(prompt, /inline \(el\.style/);
+});
