@@ -81,6 +81,17 @@ test('neutral colours follow the theme; real colours and script stay', async () 
   assert.match(out, /ctx\.fillStyle = '#fff'; el\.style\.background = 'black';/, 'script untouched');
 });
 
+test('white, black or grey the person asked for stays as written', async () => {
+  const { cleanCustomHtml, namesNeutralColour } = await import('../src/ai/htmlSafety.ts');
+  assert.ok(namesNeutralColour('make the grid white'));
+  assert.ok(namesNeutralColour('cells #ffffff please'));
+  assert.ok(!namesNeutralColour('make the pieces blue, #ff0000 border'));
+  assert.ok(!namesNeutralColour('a blackjack game'));
+  const html = '<style>.gl-cell{background-color:#ffffff !important;color:#000000 !important}</style>';
+  assert.match(cleanCustomHtml(html, true), /background-color:#ffffff !important;color:#000000/);
+  assert.match(cleanCustomHtml(html), /background-color:var\(--vm-surface\) !important;color:var\(--vm-text\)/);
+});
+
 test('imagined local files are stripped too', async () => {
   const { stripExternal } = await import('../src/ai/htmlSafety.ts');
   const out = stripExternal('<head><link rel="stylesheet" href="/vonmini.css"><script src="/vonmini.js"></script><link rel="icon" href="data:,"></head><script>go()</script>');
