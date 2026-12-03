@@ -50,6 +50,8 @@ const IDEAS: { label: string; icon: IconName; prompt: string }[] = [
   { label: 'Arcade game', icon: 'game-controller-outline', prompt: 'A space shooter game where a cat ship fights fish invaders' },
   { label: 'Bedtime story', icon: 'moon-outline', prompt: "A bedtime story about a little fox who can't fall asleep, read aloud with gentle animated pictures" },
   { label: 'Manga', icon: 'book-outline', prompt: 'A short manga about a shy ninja girl on her first mission, with speech bubbles and action panels' },
+  { label: 'Anime short', icon: 'film-outline', prompt: 'An animated anime short about a small robot who dreams of being a chef' },
+  { label: 'Short story', icon: 'create-outline', prompt: 'Write a short mystery story in chapters about a lighthouse keeper who finds a message in a bottle' },
   { label: 'Mood journal', icon: 'happy-outline', prompt: 'A journal that tags my mood' },
   { label: 'Habit tracker', icon: 'repeat', prompt: 'A habit tracker that reflects on my week' },
   { label: 'Expense notes', icon: 'wallet-outline', prompt: 'An expense logger that categorizes what I buy' },

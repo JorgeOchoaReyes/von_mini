@@ -3,6 +3,7 @@
  * can be added or taken off from its ⋯ menu (`SavedApp.arcade`).
  */
 import type { SavedApp } from '../storage/store';
+import { kindOf } from '../ai/kind';
 import { isStarter } from './deleteApp';
 
 const GAME_WORDS =
@@ -10,7 +11,7 @@ const GAME_WORDS =
 
 /** Whether an app looks like a game: it has a game block, or it's described as one. */
 export const looksLikeGame = (app: SavedApp) =>
-  app.spec.components.some((c) => c.type === 'game') || GAME_WORDS.test(`${app.request} ${app.spec.name} ${app.spec.description ?? ''}`);
+  app.spec.components.some((c) => c.type === 'game') || (GAME_WORDS.test(`${app.request} ${app.spec.name} ${app.spec.description ?? ''}`) && kindOf(app.request) !== 'story');
 
 /** Whether one of your apps shows in the Arcade: your choice, else whether it's a game. */
 export const inArcade = (app: SavedApp) => !isStarter(app) && (app.arcade ?? looksLikeGame(app));
