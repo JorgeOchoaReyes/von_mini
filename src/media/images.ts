@@ -8,6 +8,8 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { isAdmin } from '../auth/account';
+
 import { engine } from '../ai/engineSelect';
 import { DailyLimitError, reserveCloudRequest } from '../usage/cloudQuota';
 import { local, type RouteContext } from '../ai/hybrid';
@@ -42,6 +44,7 @@ async function usedToday(): Promise<number> {
 
 /** Pictures left today on this phone. */
 export async function picturesLeft(): Promise<number> {
+  if (isAdmin()) return Infinity;
   const cap = Math.max(0, parseInt(rcString('daily_images'), 10) || 0);
   return Math.max(0, cap - (await usedToday()));
 }

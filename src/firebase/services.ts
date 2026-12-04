@@ -19,7 +19,7 @@ const EMULATOR_HOST = __DEV__ ? (process.env.EXPO_PUBLIC_FIREBASE_EMULATOR_HOST 
 let auth: Auth | undefined;
 let db: Firestore | undefined;
 
-function getAuthInstance(): Auth {
+export function getAuthInstance(): Auth {
   if (auth) return auth;
   const app = firebaseApp();
   if (Platform.OS === 'web') {

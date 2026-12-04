@@ -5,6 +5,7 @@
 import { Text, View } from 'react-native';
 
 import { useAI } from '../ai/AIContext';
+import { useAccount } from '../auth/account';
 import { onDeviceOnly } from '../config';
 import { resetPhrase, useCloudUsage } from '../usage/cloudQuota';
 import { Card, Icon } from './components';
@@ -14,7 +15,20 @@ import { space, type, type Theme } from './theme';
 export function UsageCard({ theme }: { theme: Theme }) {
   const ai = useAI();
   const u = useCloudUsage();
+  const account = useAccount();
   if (onDeviceOnly) return null;
+  if (account.admin) {
+    return (
+      <Card theme={theme} style={{ gap: space(2) }}>
+        <Text style={[type.headline, { color: theme.text }]}>Cloud AI today</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space(2) }}>
+          <Icon name="shield-checkmark" size={18} color={theme.success} />
+          <Text style={[type.label, { color: theme.text }]}>Admin · no limits</Text>
+        </View>
+        <Text style={[type.caption, { color: theme.muted }]}>Cloud requests and pictures aren’t counted for {account.email}.</Text>
+      </Card>
+    );
+  }
   const left = Math.max(0, u.limit - u.used);
   const color = left === 0 ? theme.danger : left <= Math.ceil(u.limit * 0.2) ? theme.warning : theme.accent;
   const nano = ai.deviceStatus === 'available';
@@ -43,7 +57,8 @@ export function UsageCard({ theme }: { theme: Theme }) {
 export function UsageNote({ theme }: { theme: Theme }) {
   const ai = useAI();
   const u = useCloudUsage();
-  if (onDeviceOnly || !ai.online || ai.privateMode) return null;
+  const account = useAccount();
+  if (onDeviceOnly || !ai.online || ai.privateMode || account.admin) return null;
   const left = Math.max(0, u.limit - u.used);
   if (left > Math.ceil(u.limit * 0.5)) return null;
   const nano = ai.deviceStatus === 'available';
