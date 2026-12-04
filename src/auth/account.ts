@@ -5,26 +5,26 @@
  * links Google to that same identity, so the usage count and shared apps carry over. Signing in is
  * never required to use the app; paid features will require it.
  *
- * Admins have no daily limits. An admin is a person whose verified Google email has a document at
- * `admins/<email>` in Firestore, created by the project owner in the Firebase console. The security
- * rules let each person read only their own admin document, so nobody can make themselves one.
+ * Admins have no daily limits and can moderate Explore. Admin is a Firebase Auth custom claim
+ * (`admin: true` in the sign-in token), set only with the Admin SDK by the project owner
+ * (scripts/admin.mjs). The app can't grant it, and the security rules read it from the token.
  *
  * Google sign-in is a native module that APKs from before v0.8.0 don't have. It's only loaded when
  * the phone has it, so this update is safe on older APKs (which show "update to sign in").
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { GoogleAuthProvider, linkWithCredential, onAuthStateChanged, signInWithCredential, signOut as firebaseSignOut, type User } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
 import { useSyncExternalStore } from 'react';
 import { Platform, TurboModuleRegistry } from 'react-native';
 
 import { firebaseConfigured } from '../firebase/app';
-import { currentUser, firestore, getAuthInstance } from '../firebase/services';
+import { currentUser, getAuthInstance } from '../firebase/services';
 import { rcString } from '../remote/remoteConfig';
 
 export type Account = {
   /** Signed in with Google (not just the anonymous identity). */
   signedIn: boolean;
+  uid?: string;
   email?: string;
   name?: string;
   photo?: string;
@@ -75,18 +75,16 @@ export function useAccount(): Account {
   );
 }
 
-/** Reads whether `user` is an admin. Keeps the last known answer when Firestore can't be reached. */
+/** Reads whether `user` is an admin, from the custom claim in a fresh sign-in token. */
 async function checkAdmin(user: User): Promise<boolean> {
-  const email = user.email?.toLowerCase();
-  if (user.isAnonymous || !email) return false;
+  if (user.isAnonymous) return false;
   try {
-    // A fresh token, so the security rules see the email the account just gained.
-    await user.getIdToken(true);
-    const snap = await getDoc(doc(firestore(), 'admins', email));
-    const admin = snap.exists();
+    // Forced refresh: a claim granted since the last token shows up right away.
+    const admin = (await user.getIdTokenResult(true)).claims.admin === true;
     void AsyncStorage.setItem(ADMIN_KEY, JSON.stringify({ uid: user.uid, admin })).catch(() => undefined);
     return admin;
   } catch (e) {
+    // Offline: keep the last known answer for this account.
     console.warn('Could not check admin status:', e instanceof Error ? e.message : e);
     try {
       const saved = JSON.parse((await AsyncStorage.getItem(ADMIN_KEY)) ?? 'null') as { uid?: string; admin?: boolean } | null;
@@ -102,7 +100,7 @@ async function update(user: User | null) {
     publish({ signedIn: false, admin: false });
     return;
   }
-  const base = { signedIn: true, email: user.email ?? undefined, name: user.displayName ?? undefined, photo: user.photoURL ?? undefined };
+  const base = { signedIn: true, uid: user.uid, email: user.email ?? undefined, name: user.displayName ?? undefined, photo: user.photoURL ?? undefined };
   publish({ ...base, admin: account.admin });
   publish({ ...base, admin: await checkAdmin(user) });
 }

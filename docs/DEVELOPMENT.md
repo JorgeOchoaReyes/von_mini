@@ -18,10 +18,17 @@ Requirements: Node 20+, and for Android a JDK 17+, the Android SDK, and a phone 
    - Development builds use App Check's debug provider: on first launch the token is printed to logcat (`DebugAppCheckProvider`). Add it in the Firebase console under App Check > Manage debug tokens. Release builds use Play Integrity and need no token.
 
 **Sharing and Remote Config:** in the Firebase console, enable **Authentication > Anonymous**,
-create a **Cloud Firestore** database, and deploy the rules: `npx firebase-tools deploy --only
-firestore:rules`. Remote Config needs no setup; add any of the parameters listed in [HOW-IT-WORKS.md](HOW-IT-WORKS.md#other-firebase-products) to
+create a **Cloud Firestore** database, and deploy the rules and indexes: `npx firebase-tools deploy --only
+firestore`. `npm run test:rules` checks the rules against the Firestore emulator (needs Java). Remote Config needs no setup; add any of the parameters listed in [HOW-IT-WORKS.md](HOW-IT-WORKS.md#other-firebase-products) to
 override their defaults. To develop against local emulators instead, run `npx firebase-tools
 emulators:start --only auth,firestore` and set `EXPO_PUBLIC_FIREBASE_EMULATOR_HOST=127.0.0.1`.
+
+**Explore and admins:** publishing, liking and reporting on Explore need Google sign-in
+(Authentication > Google). Admins (no daily limits, Explore moderation) are a custom claim on
+their Firebase account, never a database document. Download a service account key from Project
+settings > Service accounts, save it as `service-account.json` (git-ignored) or point
+`GOOGLE_APPLICATION_CREDENTIALS` at it, then: `npm run admin -- grant you@example.com`
+(also `revoke` and `list`). The person signs out and in again, or waits up to an hour, to get it.
 
 **Offline mode:** set `EXPO_PUBLIC_ON_DEVICE_ONLY=true` in `.env.local` to force every AI call to run on-device (`ONLY_ON_DEVICE`). Private mode is locked on and cloud-only features are disabled. This mode needs no App Check or cloud setup — it is the fastest way to try the whole product, including building and editing apps, without a Firebase project.
 

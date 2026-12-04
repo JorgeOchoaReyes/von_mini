@@ -285,6 +285,9 @@ export default function Home() {
             <Text style={[type.title, { color: theme.text }]}>von mini</Text>
           </View>
           <View style={{ flex: 1 }} />
+          {rc.bool('explore') && (
+            <IconButton icon="compass-outline" label="Explore apps people made" theme={theme} color={theme.text} onPress={() => router.push('/explore')} />
+          )}
           <IconButton icon="qr-code-outline" label="Add a shared app" theme={theme} color={theme.text} onPress={() => setAdding(true)} />
           {/* One tap cycles the look: follow the system, light (paper), dark (night comic). */}
           <IconButton

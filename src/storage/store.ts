@@ -26,6 +26,8 @@ export interface SavedApp {
   arcade?: boolean;
   /** Firestore id of this app's shared design, once the user has shared it. */
   shareId?: string;
+  /** Its Explore listing, once published there (see src/market/market.ts). */
+  listingId?: string;
   createdAt: number;
   updatedAt: number;
 }

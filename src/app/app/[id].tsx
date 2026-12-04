@@ -35,6 +35,7 @@ import { APP_AI_MODES, AppAiModeProvider, type AppAiMode } from '../../ai/appMod
 import { appModeProblem } from '../../ai/hybrid';
 import { useRemoteConfig } from '../../remote/remoteConfig';
 import { ShareSheet } from '../../share/ShareSheet';
+import { PublishSheet } from '../../market/PublishSheet';
 import { OfflineBadge } from '../../ui/OfflineBadge';
 import { ChangeSummary, ChatPanel } from '../../chat/ChatPanel';
 import { HistoryPanel } from '../../chat/HistoryPanel';
@@ -87,6 +88,7 @@ export default function AppScreen() {
   const [actionsOpen, setActionsOpen] = useState(false);
   // The same actions from the header's ⋯, as a sheet (apps written as code have no footer).
   const [menuOpen, setMenuOpen] = useState(false);
+  const [publishing, setPublishing] = useState(false);
   const closeMenus = () => {
     setActionsOpen(false);
     setMenuOpen(false);
@@ -359,6 +361,22 @@ export default function AppScreen() {
                 onPress={() => {
                   closeMenus();
                   void shareApp();
+                }}
+                theme={appTheme}
+              />
+            )}
+            {rc.bool('explore') && !isStarter(app) && (
+              <ActionRow
+                icon={app.listingId ? 'globe' : 'globe-outline'}
+                title={app.listingId ? 'On Explore' : 'Publish to Explore'}
+                body={
+                  app.listingId
+                    ? 'Update it with this version, open it on Explore, or unpublish it.'
+                    : 'Anyone can find, play and copy it. Shares the design and code, never your entries.'
+                }
+                onPress={() => {
+                  closeMenus();
+                  void flush().then(() => setPublishing(true));
                 }}
                 theme={appTheme}
               />
@@ -664,6 +682,16 @@ export default function AppScreen() {
           </View>
         )}
       </View>
+      <PublishSheet
+        visible={publishing}
+        onClose={() => setPublishing(false)}
+        app={app}
+        theme={appTheme}
+        onChanged={(next) => {
+          setApp(next);
+          appRef.current = next;
+        }}
+      />
       <ShareSheet visible={sharing} onClose={() => setSharing(false)} spec={app.spec} request={app.request} theme={appTheme} />
     </>
   );

@@ -232,7 +232,24 @@ export const bridgeScript = (post: string) => `
 
 /** Blocks network access from generated HTML (defense in depth on top of the prompt rules). */
 export const CSP =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'";
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; base-uri 'none'";
+
+/**
+ * Runs before anything else on the page. The CSP above blocks requests, but not WebRTC (peer
+ * connections reach any server) or embedded frames (a blank frame has a fresh copy of every
+ * browser API). Apps never need either, and apps from Explore are written by strangers.
+ */
+const GUARD_JS = [
+  '(function(){',
+  'var w=window,P=Document.prototype,bad=/^(iframe|frame|frameset|object|embed|portal)$/i;',
+  "['RTCPeerConnection','webkitRTCPeerConnection','RTCDataChannel','RTCIceCandidate','RTCSessionDescription','RTCRtpSender','RTCRtpReceiver'].forEach(function(n){try{Object.defineProperty(w,n,{value:undefined,writable:false,configurable:false})}catch(e){}});",
+  'var ce=P.createElement,cens=P.createElementNS;',
+  "function lock(name,fn){try{Object.defineProperty(P,name,{value:fn,writable:false,configurable:false})}catch(e){}}",
+  "lock('createElement',function(t,o){return ce.call(this,bad.test(String(t))?'div':t,o)});",
+  "lock('createElementNS',function(n,t,o){return cens.call(this,n,bad.test(String(t))?'div':t,o)});",
+  "try{new MutationObserver(function(ms){ms.forEach(function(m){m.addedNodes.forEach(function(n){if(n.nodeType!==1)return;if(bad.test(n.tagName))n.remove();else n.querySelectorAll('iframe,frame,frameset,object,embed,portal').forEach(function(x){x.remove()})})})}).observe(document.documentElement,{childList:true,subtree:true})}catch(e){}",
+  '})();',
+].join('');
 
 /** The theme an HTML app is drawn with: the app's own colours, in its current light/dark mode. */
 export type HtmlTheme = Pick<Theme, 'scheme' | 'bg' | 'surface' | 'surfaceAlt' | 'text' | 'muted' | 'subtle' | 'border' | 'danger' | 'success' | 'accent' | 'accentSoft' | 'onAccent'>;
@@ -306,6 +323,9 @@ export function wrapHtml(html: string, script: string, theme: HtmlTheme, seed: R
   const seedJs = `window.__vmSeed=${JSON.stringify(seed).replace(/</g, '\\u003c')};`;
   // Says which mode the page is drawn in, so the browser never darkens a light colour the app
   // chose (or lightens a dark one), and its own controls match.
-  const head = `<meta http-equiv="Content-Security-Policy" content="${CSP}"><meta name="color-scheme" content="${theme.scheme === 'dark' ? 'dark' : 'light'}"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"><style>${baseCss(theme)}</style><script>${seedJs}${script}</script>`;
-  return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => m + head) : head + html;
+  const head = `<meta http-equiv="Content-Security-Policy" content="${CSP}"><script>${GUARD_JS}</script><meta name="color-scheme" content="${theme.scheme === 'dark' ? 'dark' : 'light'}"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"><style>${baseCss(theme)}</style><script>${seedJs}${script}</script>`;
+  // The policy and the guard go first in the document, before anything of the app's: a script
+  // placed ahead of its own <head> would otherwise run before them. The parser files them into
+  // <head>, and the app's own <html>/<head> tags merge into the same elements.
+  return `<!doctype html>${head}${html.replace(/<!doctype[^>]*>/i, '')}`;
 }

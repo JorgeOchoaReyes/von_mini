@@ -12,6 +12,7 @@ import { installEvalHook } from '../dev/evalHook';
 import { startAccount } from '../auth/account';
 import { loadRemoteConfig } from '../remote/remoteConfig';
 import { loadSchemePref, useTheme } from '../ui/theme';
+import { Welcome } from '../ui/Welcome';
 
 // Keep the splash screen up until the comic display font has loaded, so headlines never flash in
 // the system font.
@@ -61,7 +62,10 @@ export default function RootLayout() {
         <Stack.Screen name="s/[id]" options={{ title: 'Shared app' }} />
         <Stack.Screen name="chat/[id]" options={{ title: 'Chat' }} />
         <Stack.Screen name="ai-provider" options={{ title: 'AI provider' }} />
+        <Stack.Screen name="explore/index" options={{ title: 'Explore' }} />
+        <Stack.Screen name="explore/[id]" options={{ title: '' }} />
       </Stack>
+      <Welcome />
     </AIProvider>
   );
 }

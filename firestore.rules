@@ -1,36 +1,63 @@
 rules_version = '2';
 
-// von mini stores nothing in Firestore except app designs a user chose to share, and a per-person
-// count of today's cloud AI requests. Entries, chats and custom HTML never leave the device.
+// What von mini keeps in Firestore. Entries, chats and photos never leave the phone.
+//
+//   shared/{id}                   an app design shared by link (older sharing, before Explore)
+//   usage/{uid}                   today's cloud AI request count for one person
+//   profiles/{uid}                the name someone publishes to Explore under
+//   blocked/{uid}                 people an admin stopped from publishing
+//   listings/{id}                 an app, game or story on Explore (title, author, likes…)
+//   listings/{id}/payload/app     what runs: its design and code
+//   listings/{id}/likes/{uid}     one like per person
+//   listings/{id}/reports/{uid}   one report per person
+//
+// Who is who:
+//   - everyone starts with an anonymous identity (no account);
+//   - a member signed in with Google (a verified email in the token);
+//   - an admin has the custom claim admin: true, which only the Admin SDK can set
+//     (scripts/admin.mjs), so it can't be faked from the app.
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // shared/{shareId}: one shared app design (see src/share/share.ts).
+    function signedIn() {
+      return request.auth != null;
+    }
+    function member() {
+      return signedIn() && request.auth.token.get('email_verified', false) == true;
+    }
+    function isAdmin() {
+      return signedIn() && request.auth.token.get('admin', false) == true;
+    }
+    function isBlocked() {
+      return exists(/databases/$(database)/documents/blocked/$(request.auth.uid));
+    }
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // ---- Sharing by link (src/share/share.ts) ----
     match /shared/{shareId} {
       // Anyone with the link can open it, but nobody can list or search the collection.
       allow get: if true;
       allow list: if false;
-
       allow create: if isValidDesign()
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.createdAt == request.time;
-
-      // Only the (anonymous) owner can update or remove it, and ownership can't be handed off.
+      // Only the owner can update or remove it, and ownership can't be handed off.
       allow update: if isValidDesign()
         && resource.data.ownerUid == request.auth.uid
         && request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.createdAt == resource.data.createdAt;
-      allow delete: if request.auth != null && resource.data.ownerUid == request.auth.uid;
+      allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
     }
 
-    // usage/{uid}: today's cloud AI request count for one person (see src/usage/cloudQuota.ts).
-    // { count, at }: no content, just a number and the server time of the last request.
-    // Each write may only add one, on the same UTC day, or start a new day at 1, and never go past
-    // the daily limit. `at` must be the server's own time, so the phone's clock can't reset it.
+    // ---- Daily cloud allowance (src/usage/cloudQuota.ts) ----
+    // { count, at }: each write adds one on the same UTC day, or starts a new day at 1, never past
+    // the limit. `at` must be the server's time, so the phone's clock can't reset it.
     match /usage/{uid} {
-      allow get: if request.auth != null && request.auth.uid == uid;
+      allow get: if signedIn() && request.auth.uid == uid;
       allow list, delete: if false;
-      allow create, update: if request.auth != null && request.auth.uid == uid
+      allow create, update: if signedIn() && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['count', 'at'])
         && request.resource.data.at == request.time
         && request.resource.data.count is int
@@ -39,15 +66,121 @@ service cloud.firestore {
           || (!isNewUsageDay() && request.resource.data.count == resource.data.count + 1));
     }
 
-    // admins/{email}: people with no daily limits (see src/auth/account.ts). Created by the project
-    // owner in the Firebase console; each signed-in person may read only their own, by their
-    // verified Google email, so nobody can make themselves an admin.
-    match /admins/{email} {
-      allow get: if request.auth != null
-        && request.auth.token.email_verified == true
-        && request.auth.token.email.lower() == email;
-      allow list, write: if false;
+    // ---- Explore (src/market/market.ts) ----
+
+    match /profiles/{uid} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if member() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 24
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if member() && request.auth.uid == uid;
     }
+
+    match /blocked/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow list, write: if isAdmin();
+    }
+
+    match /listings/{id} {
+      function isAuthor() {
+        return signedIn() && resource.data.authorUid == request.auth.uid;
+      }
+      function listingPath() {
+        return /databases/$(database)/documents/listings/$(id);
+      }
+      function likePath() {
+        return /databases/$(database)/documents/listings/$(id)/likes/$(request.auth.uid);
+      }
+      function reportPath() {
+        return /databases/$(database)/documents/listings/$(id)/reports/$(request.auth.uid);
+      }
+      // A like or unlike changes the count by exactly one, together with the person's like.
+      function isLikeChange() {
+        return (request.resource.data.likes == resource.data.likes + 1 && !exists(likePath()) && existsAfter(likePath()))
+          || (request.resource.data.likes == resource.data.likes - 1 && exists(likePath()) && !existsAfter(likePath()));
+      }
+      // A report adds exactly one, together with the person's first report; the third (or any
+      // report on an already hidden listing) leaves it hidden, otherwise it stays live.
+      function isReport() {
+        return request.resource.data.reports == resource.data.reports + 1
+          && !exists(reportPath()) && existsAfter(reportPath())
+          && request.resource.data.status in ['live', 'hidden']
+          && (request.resource.data.status == 'hidden') == (request.resource.data.reports >= 3 || resource.data.status == 'hidden');
+      }
+
+      // Live listings are public; hidden ones only to their author and admins.
+      allow get: if resource.data.status == 'live' || isAuthor() || isAdmin();
+      allow list: if resource.data.status == 'live' || isAdmin();
+
+      allow create: if member() && !isBlocked()
+        && request.resource.data.keys().hasOnly(['title', 'description', 'emoji', 'accent', 'kind', 'authorName', 'hasCode', 'updatedAt', 'authorUid', 'likes', 'reports', 'status', 'createdAt', 'v'])
+        && isValidListing(request.resource.data)
+        && request.resource.data.authorUid == request.auth.uid
+        && request.resource.data.likes == 0
+        && request.resource.data.reports == 0
+        && request.resource.data.status == 'live'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.v == 1;
+
+      allow update: if
+        // The author publishes a new version: only what describes it changes.
+        (member() && !isBlocked() && isAuthor()
+          && changed().hasOnly(['title', 'description', 'emoji', 'accent', 'kind', 'authorName', 'hasCode', 'updatedAt'])
+          && isValidListing(request.resource.data)
+          && request.resource.data.updatedAt == request.time)
+        || (member() && changed().hasOnly(['likes']) && isLikeChange())
+        || (member() && changed().hasOnly(['reports', 'status']) && isReport())
+        // Admins hide and restore (restoring clears the reports).
+        || (isAdmin() && changed().hasOnly(['status', 'reports'])
+          && request.resource.data.status in ['live', 'hidden']
+          && request.resource.data.reports is int && request.resource.data.reports >= 0);
+
+      allow delete: if isAuthor() || isAdmin();
+
+      match /payload/{name} {
+        allow get: if name == 'app'
+          && (get(listingPath()).data.status == 'live'
+            || get(listingPath()).data.authorUid == request.auth.uid
+            || isAdmin());
+        allow list: if false;
+        // Written with its listing, by that listing's author. Code is capped at 600 KB.
+        allow create, update: if name == 'app' && member() && !isBlocked()
+          && getAfter(listingPath()).data.authorUid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['spec', 'html', 'request'])
+          && request.resource.data.spec is map
+          && request.resource.data.request is string && request.resource.data.request.size() <= 500
+          && (!('html' in request.resource.data)
+            || (request.resource.data.html is string && request.resource.data.html.size() <= 600000));
+        allow delete: if (signedIn() && get(listingPath()).data.authorUid == request.auth.uid) || isAdmin();
+      }
+
+      match /likes/{uid} {
+        allow get: if signedIn() && request.auth.uid == uid;
+        allow list, update: if false;
+        allow create: if member() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['at'])
+          && request.resource.data.at == request.time
+          && getAfter(listingPath()).data.likes == get(listingPath()).data.likes + 1;
+        allow delete: if member() && request.auth.uid == uid
+          && getAfter(listingPath()).data.likes == get(listingPath()).data.likes - 1;
+      }
+
+      match /reports/{uid} {
+        allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
+        allow list, update, delete: if isAdmin();
+        allow create: if member() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['reason', 'at'])
+          && request.resource.data.reason is string && request.resource.data.reason.size() <= 60
+          && request.resource.data.at == request.time
+          && getAfter(listingPath()).data.reports == get(listingPath()).data.reports + 1;
+      }
+    }
+
+    // ---- Helpers ----
 
     // Must match DAILY_CLOUD_LIMIT in src/usage/cloudQuota.ts.
     function dailyCloudLimit() {
@@ -58,9 +191,19 @@ service cloud.firestore {
       return resource == null || resource.data.at.date() != request.time.date();
     }
 
+    function isValidListing(d) {
+      return d.title is string && d.title.size() >= 1 && d.title.size() <= 60
+        && d.description is string && d.description.size() <= 300
+        && d.emoji is string && d.emoji.size() <= 16
+        && d.accent is string && d.accent.size() <= 20
+        && d.kind in ['game', 'story', 'app']
+        && d.authorName is string && d.authorName.size() >= 2 && d.authorName.size() <= 24
+        && d.hasCode is bool;
+    }
+
     function isValidDesign() {
       let d = request.resource.data;
-      return request.auth != null
+      return signedIn()
         && d.keys().hasOnly(['spec', 'request', 'ownerUid', 'createdAt', 'updatedAt', 'v'])
         && d.updatedAt == request.time
         && d.v == 1
