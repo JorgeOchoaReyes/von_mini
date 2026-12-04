@@ -53,3 +53,8 @@ modules/*/android/build/
 .firebase/
 dist-eval/
 engine-eval-results*/
+
+# Firebase Admin SDK keys (scripts/admin.mjs). Never commit these.
+service-account*.json
+*-firebase-adminsdk-*.json
+firestore-debug.log

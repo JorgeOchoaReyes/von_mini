@@ -64,7 +64,7 @@ Eight built-in games with lives, levels and a high-score table. They work offlin
 - ✏️ **Edit** by tapping a block, with a quick-edit chip, or by describing the change in the app's chat. Every change has a plain-words summary and a restorable version.
 - 🎙️ **Talk to it**: build, open and use apps by voice. Spoken conversations (mock interviews, language practice) run speech-to-text → Gemini Nano → text-to-speech on the device.
 - 💬 **Chat** with Gemini about anything in the Chat tab, and set **daily reminders** from any app.
-- 🔗 **Share** an app's design (never your entries) as a link or QR code.
+- 🔗 **Share** an app's design (never your entries) as a link or QR code, or publish it to 🧭 **Explore**, where anyone can play, like and copy it.
 - ⏹️ **Never stuck**: builds keep going in the background, show every step, can be stopped, and broken code apps get fixed by themselves.
 - 🔒 **Local first**: apps, entries, chats and versions stay on the device; 🔒 Private mode keeps every AI request there too.
 

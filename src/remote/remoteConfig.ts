@@ -13,6 +13,7 @@
  *   spec_rules_extra   extra design rules appended to the app-designer prompt
  *   voice_input        "false" hides speech input (a kill switch if recognition misbehaves)
  *   sharing            "false" hides app sharing
+ *   explore            "false" hides Explore, where people publish and play each other's apps
  *   build_as_code      "false" keeps new apps as blocks only (a kill switch for HTML apps)
  *   image_model        Gemini model that draws pictures (paid tier only)
  *   images             "false" turns AI pictures off everywhere (a kill switch for the cost)
@@ -34,6 +35,7 @@ export const RC_DEFAULTS = {
   spec_rules_extra: '',
   voice_input: 'true',
   sharing: 'true',
+  explore: 'true',
   // Development override (tests drive the blocks): EXPO_PUBLIC_BUILD_AS_CODE=false.
   build_as_code: process.env.EXPO_PUBLIC_BUILD_AS_CODE === 'false' ? 'false' : 'true',
   // Pictures cost a few cents each and need the paid tier: capped per person per day.

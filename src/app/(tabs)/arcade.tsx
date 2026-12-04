@@ -9,7 +9,8 @@ import { starredFirst, useStars } from '../../storage/stars';
 import { listApps, type SavedApp } from '../../storage/store';
 import { AppTile } from '../../ui/AppTile';
 import { MIC_OVERHANG } from '../../ui/BottomBar';
-import { Icon } from '../../ui/components';
+import { Button, Icon } from '../../ui/components';
+import { useRemoteConfig } from '../../remote/remoteConfig';
 import { inArcade } from '../../ui/arcade';
 import { confirmDeleteApp } from '../../ui/deleteApp';
 import { FadeUp } from '../../ui/motion';
@@ -18,6 +19,7 @@ import { MAX_WIDTH, space, type, useTheme } from '../../ui/theme';
 export default function ArcadeTab() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const rc = useRemoteConfig();
   const [games, setGames] = useState<SavedApp[]>(ARCADE);
   const [yours, setYours] = useState<SavedApp[]>([]);
 
@@ -47,6 +49,15 @@ export default function ArcadeTab() {
         <Icon name="airplane-outline" size={16} color={theme.success} />
         <Text style={[type.caption, { color: theme.muted, flex: 1 }]}>The built-in games work offline: no AI, no internet. High scores stay on this phone.</Text>
       </View>
+      {rc.bool('explore') && (
+        <Button
+          label="Explore games people made"
+          icon="compass-outline"
+          variant="secondary"
+          theme={theme}
+          onPress={() => router.push({ pathname: '/explore', params: { kind: 'game' } })}
+        />
+      )}
       <Text style={[type.title, { color: theme.text }]}>Your games</Text>
       {yoursShown.length ? (
         <View style={styles.grid}>

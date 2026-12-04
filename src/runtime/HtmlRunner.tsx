@@ -1,6 +1,7 @@
 // Native: runs a custom HTML app inside a sandboxed WebView. Web uses HtmlRunner.web.tsx.
 import { useEffect, useMemo, useRef, useState, type ComponentType, type RefAttributes } from 'react';
-import WebViewBase, { type WebViewMessageEvent, type WebViewNavigation, type WebViewProps } from 'react-native-webview';
+import WebViewBase, { type WebViewMessageEvent, type WebViewProps } from 'react-native-webview';
+import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
 
 import { AppState, Text, View } from 'react-native';
 
@@ -115,7 +116,8 @@ export function HtmlRunner({ appId, html, accent }: { appId: string; html: strin
       source={source}
       originWhitelist={['*']}
       onMessage={onMessage}
-      onShouldStartLoadWithRequest={(r: WebViewNavigation) => r.url === 'about:blank' || r.url.startsWith('data:')}
+      // No navigation: the page may not replace itself (a data: page would have no security policy).
+      onShouldStartLoadWithRequest={(r: ShouldStartLoadRequest) => r.url === 'about:blank' || (!r.isTopFrame && r.url.startsWith('data:'))}
       javaScriptEnabled
       domStorageEnabled={false}
       allowFileAccess={false}

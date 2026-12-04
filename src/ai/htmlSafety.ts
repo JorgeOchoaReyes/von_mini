@@ -78,6 +78,32 @@ export function cleanCustomHtml(html: string, keepNeutrals = false): string {
   return keepNeutrals ? cleaned : themeNeutrals(cleaned);
 }
 
+/** The biggest app code that can be published to Explore (Firestore documents max out at 1 MiB). */
+export const MAX_SHARED_HTML = 600_000;
+
+/**
+ * Code from Explore was written by someone else, and possibly not by von mini at all (anyone can
+ * write to the database with a modified app). It runs in the same sandbox as every app: no network
+ * (CSP), no navigation, no frames, no WebRTC (see bridge.ts). This removes, before that, anything
+ * that tries to load from outside or embed other content, and keeps the author's own look.
+ * Applied when publishing AND again when opening, since what's stored can't be trusted.
+ */
+export function sanitizeSharedHtml(html: string): string {
+  if (html.length > MAX_SHARED_HTML) throw new Error('This app is too big to share (over 600 KB of code).');
+  const out = stripExternal(html)
+    // Embedded documents and plugins, with their contents.
+    .replace(/<(iframe|object|frameset|portal|applet|noembed)\b[\s\S]*?<\/\1\s*>/gi, '')
+    // Any left over (unclosed, or self-closing like <embed> and <frame>).
+    .replace(/<\/?(iframe|object|frameset|portal|applet|embed|frame|noembed)\b[^>]*>/gi, '')
+    // A <base> would change where links point; <meta http-equiv> could redirect (refresh) or set
+    // its own policy; <link> loads files. None are needed by an app made of one file.
+    .replace(/<base\b[^>]*>/gi, '')
+    .replace(/<meta\b[^>]*http-equiv[^>]*>/gi, '')
+    .replace(/<link\b[^>]*>/gi, '');
+  if (!isCompleteHtml(out)) throw new Error('This app’s code is incomplete.');
+  return out;
+}
+
 export function stripExternal(html: string): string {
   return (
     html

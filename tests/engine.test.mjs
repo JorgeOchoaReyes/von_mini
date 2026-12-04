@@ -146,3 +146,19 @@ test('the native code-writer check matches the HTML prompts (bigger limit, brief
   const marker = kt.match(/system\?\.startsWith\("([^"]+)"\)/)[1];
   assert.ok(HTML_SYSTEM.startsWith(marker) && HTML_PATCH_SYSTEM.startsWith(marker));
 });
+
+test('code shared on Explore loses frames, embeds, redirects and remote files; the app stays', async () => {
+  const { sanitizeSharedHtml } = await import('../src/ai/htmlSafety.ts');
+  const html = `<!doctype html><html><head><meta http-equiv="refresh" content="0;url=https://evil.example"><base href="https://evil.example/"><link rel="stylesheet" href="https://x.example/a.css"><style>.a{color:#ff0000}</style></head>
+<body><div class="a">Hi</div><iframe srcdoc="<script>steal()</script>"></iframe><embed src="x.swf"><object data="y"><param name="a" value="b"></object><frame src="z">
+<script src="https://evil.example/x.js"></script><script>document.querySelector('.a').textContent='ok'</script></body></html>`;
+  const out = sanitizeSharedHtml(html);
+  for (const bad of ['http-equiv', '<base', '<link', '<iframe', 'steal()', '<embed', '<object', '<frame', 'evil.example', 'x.example']) {
+    assert.ok(!out.includes(bad), `removed: ${bad}`);
+  }
+  assert.match(out, /\.a\{color:#ff0000\}/, 'the author’s colours stay');
+  assert.match(out, /textContent='ok'/, 'its own script stays');
+  assert.throws(() => sanitizeSharedHtml('<html><body><script>x()'), /incomplete/);
+  assert.throws(() => sanitizeSharedHtml(`<html>${'x'.repeat(700_000)}</html>`), /too big/);
+});
+
