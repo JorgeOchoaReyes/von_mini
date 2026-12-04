@@ -20,6 +20,7 @@ import { stroke, MAX_WIDTH, radius, setSchemePref, space, type, useSchemePref, u
 import { rcRemoteString, useRemoteConfig } from '../../remote/remoteConfig';
 import { UpdatesCard } from '../../ui/UpdatesCard';
 import { UsageCard } from '../../ui/UsageCard';
+import { AccountCard } from '../../ui/AccountCard';
 import { ModelSettingsCard } from '../../ui/ModelSettingsCard';
 import { VoiceSettingsCard } from '../../ui/VoiceSettingsCard';
 import { NotificationsCard } from '../../ui/NotificationsCard';
@@ -114,6 +115,7 @@ export default function Settings() {
           </Card>
         )}
 
+        <AccountCard theme={theme} />
         <UsageCard theme={theme} />
 
         <Card theme={theme} style={{ gap: space(4) }}>

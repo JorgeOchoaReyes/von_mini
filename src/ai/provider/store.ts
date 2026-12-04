@@ -28,6 +28,8 @@ export type ProviderId =
   | 'fireworks'
   | 'cerebras'
   | 'deepinfra'
+  | 'cheaperinference'
+  | 'cheapestinference'
   | 'litellm'
   | 'ollama'
   | 'lmstudio'
@@ -77,6 +79,8 @@ export const PROVIDERS: ProviderInfo[] = [
   { id: 'fireworks', label: 'Fireworks', kind: 'openai', baseUrl: 'https://api.fireworks.ai/inference/v1', keyHelp: 'fireworks.ai → API keys', needsKey: true, blurb: 'Fast, cheap open models.' },
   { id: 'cerebras', label: 'Cerebras', kind: 'openai', baseUrl: 'https://api.cerebras.ai/v1', keyHelp: 'cloud.cerebras.ai → API keys', needsKey: true, blurb: 'Extremely fast open models, with a free tier.' },
   { id: 'deepinfra', label: 'DeepInfra', kind: 'openai', baseUrl: 'https://api.deepinfra.com/v1/openai', keyHelp: 'deepinfra.com → API keys', needsKey: true, blurb: 'Low-cost open models.' },
+  { id: 'cheaperinference', label: 'Cheaper Inference', kind: 'openai', baseUrl: 'https://api.cheaperinference.com/v1', keyHelp: 'cheaperinference.com → API keys', needsKey: true, blurb: 'One key for models from many labs, at lower prices.' },
+  { id: 'cheapestinference', label: 'CheapestInference', kind: 'openai', baseUrl: 'https://api.cheapestinference.com/v1', keyHelp: 'cheapestinference.com → API keys', needsKey: true, blurb: 'Low-cost open models through one API.' },
   // The person's own server.
   { id: 'litellm', label: 'LiteLLM', kind: 'openai', baseUrl: 'http://localhost:4000/v1', keyHelp: 'Your LiteLLM proxy’s key (master or virtual key)', needsKey: false, ownServer: true, blurb: 'Your own LiteLLM proxy: any provider behind one address, with your budgets and routing.' },
   { id: 'ollama', label: 'Ollama', kind: 'openai', baseUrl: 'http://localhost:11434/v1', needsKey: false, ownServer: true, blurb: 'Models running on your own computer. Use its address on your Wi-Fi, not localhost, from a phone.' },

@@ -40,6 +40,9 @@ export const RC_DEFAULTS = {
   image_model: 'gemini-3.1-flash-image',
   images: 'true',
   daily_images: '10',
+  // Google sign-in: the "Web client ID" from Firebase console → Authentication → Sign-in method →
+  // Google → Web SDK configuration. Not a secret. Sign-in stays hidden until it's set.
+  google_web_client_id: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ?? '',
 };
 export type RcKey = keyof typeof RC_DEFAULTS;
 

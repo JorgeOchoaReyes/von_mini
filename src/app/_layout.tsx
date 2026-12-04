@@ -9,6 +9,7 @@ import { AIProvider } from '../ai/AIContext';
 import { initAlerts } from '../alerts/notifications';
 import { installCrashCatcher, reportPreviousCrash } from '../diagnostics/crashNotes';
 import { installEvalHook } from '../dev/evalHook';
+import { startAccount } from '../auth/account';
 import { loadRemoteConfig } from '../remote/remoteConfig';
 import { loadSchemePref, useTheme } from '../ui/theme';
 
@@ -33,6 +34,7 @@ export default function RootLayout() {
     installCrashCatcher();
     void reportPreviousCrash();
     void loadRemoteConfig();
+    startAccount();
     void loadSchemePref();
     installEvalHook();
   }, []);

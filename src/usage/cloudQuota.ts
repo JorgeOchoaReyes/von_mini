@@ -19,6 +19,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { doc, getDoc, runTransaction, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { useEffect, useSyncExternalStore } from 'react';
 
+import { isAdmin } from '../auth/account';
 import { firebaseConfigured } from '../firebase/app';
 import { currentUser, firestore } from '../firebase/services';
 
@@ -117,6 +118,8 @@ const storedCount = (d: Stored | undefined) => (typeof d?.count === 'number' ? d
  */
 export async function reserveCloudRequest(): Promise<boolean> {
   await ready;
+  // Admins have no daily limit: nothing to count.
+  if (isAdmin()) return true;
   const today = utcDay(Date.now());
   const local = toUsage();
   if (local.used >= DAILY_CLOUD_LIMIT) {

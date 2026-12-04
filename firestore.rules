@@ -39,6 +39,16 @@ service cloud.firestore {
           || (!isNewUsageDay() && request.resource.data.count == resource.data.count + 1));
     }
 
+    // admins/{email}: people with no daily limits (see src/auth/account.ts). Created by the project
+    // owner in the Firebase console; each signed-in person may read only their own, by their
+    // verified Google email, so nobody can make themselves an admin.
+    match /admins/{email} {
+      allow get: if request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() == email;
+      allow list, write: if false;
+    }
+
     // Must match DAILY_CLOUD_LIMIT in src/usage/cloudQuota.ts.
     function dailyCloudLimit() {
       return 30;
