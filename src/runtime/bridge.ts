@@ -265,6 +265,8 @@ export function baseCss(t: HtmlTheme) {
 @font-face{font-family:"VM Comic";src:url(data:font/ttf;base64,${COMIC_FONT_TTF_BASE64}) format("truetype");font-display:block}
 :root{--vm-bg:${t.bg};--vm-surface:${t.surface};--vm-surface-alt:${t.surfaceAlt};--vm-text:${t.text};--vm-muted:${t.muted};--vm-subtle:${t.subtle};--vm-border:${t.border};--vm-danger:${t.danger};--vm-success:${t.success};--vm-accent:${t.accent};--vm-accent-soft:${t.accentSoft};--vm-on-accent:${t.onAccent};--vm-stroke:3px;--vm-shadow:4px 4px 0 ${t.border};--vm-shadow-sm:3px 3px 0 ${t.border};--vm-radius:14px;--vm-display:"VM Comic",Impact,"Arial Black",sans-serif;--vm-font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color-scheme:${t.scheme}}
 *{box-sizing:border-box}
+/* Keep the hidden attribute working: the button and layout rules here (and an app's own display rules) would otherwise show hidden overlays and buttons. An inline display set by the app's script still wins. */
+[hidden]:not([style*="display"]){display:none !important}
 :root{color-scheme:${t.scheme === 'dark' ? 'dark' : 'light'}}
 html{overflow-x:hidden;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 html,body{margin:0;min-height:100%;background:var(--vm-bg);color:var(--vm-text);font:16px/1.5 var(--vm-font);-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
