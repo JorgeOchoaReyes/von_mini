@@ -46,7 +46,8 @@ import { SpecEditor } from '../../runtime/SpecEditor';
 import { SpecRenderer } from '../../runtime/SpecRenderer';
 import { describeChanges } from '../../spec/diff';
 import { findIndex } from '../../spec/edit';
-import type { AppSpec } from '../../spec/types';
+import type { AppDesign, AppOrientation, AppSpec } from '../../spec/types';
+import { withLatestChange } from '../../ai/brief';
 import { getApp, pushVersion, saveApp, showsCode, type SavedApp, type Version } from '../../storage/store';
 import { Button, Card, Chip, Icon, IconButton, ModePill, Segmented, SourceBadge, StepList, type IconName } from '../../ui/components';
 import { inArcade } from '../../ui/arcade';
@@ -237,6 +238,25 @@ export default function AppScreen() {
     void writeCustom(next.id, ai);
   };
 
+  /**
+   * Changes how a code app looks or is held. The setting applies at once (the phone turns now), and
+   * the code is updated to fit it in the background, like a chat change: the app stays usable.
+   */
+  const changeLook = async (patch: Pick<AppSpec, 'design'> | Pick<AppSpec, 'orientation'>, ask: string, note: string) => {
+    if (!appRef.current?.spec.code) return;
+    setError(null);
+    await flush();
+    const current = (await getApp(appRef.current.id)) ?? appRef.current;
+    if (!current.spec.code) return;
+    const spec: AppSpec = { ...current.spec, ...patch, code: canCustom ? withLatestChange(current.spec.code, ask) : current.spec.code };
+    const next: SavedApp = { ...current, spec };
+    await saveApp(next);
+    await pushVersion(next.id, spec, [note], 'manual', next.builtWith, current.spec);
+    setApp(next);
+    appRef.current = next;
+    if (canCustom) void writeCustom(next.id, ai);
+  };
+
   /** Opens the QR / link sheet, after saving pending inspector edits so it shares the latest design. */
   const shareApp = async () => {
     if (!appRef.current) return;
@@ -281,6 +301,7 @@ export default function AppScreen() {
     return i >= 0 ? i : null;
   }, [editingApp, selected, app]);
 
+  const canCustom = ai.online && !ai.privateMode && !ai.locked;
   const openApp = app && app !== undefined ? app : null;
   const appTheme = useTheme(openApp?.spec.accent);
 
@@ -294,7 +315,6 @@ export default function AppScreen() {
     );
   }
 
-  const canCustom = ai.online && !ai.privateMode && !ai.locked;
   const chatBusy = isBusy(app.id);
 
   const appMode: AppAiMode = app.aiMode ?? 'auto';
@@ -353,6 +373,42 @@ export default function AppScreen() {
               disabled={!canCustom}
               loading={custom.kind === 'writing'}
             />
+            {app.spec.code ? (
+              <View style={{ gap: space(2) }}>
+                <Text style={[type.label, { color: appTheme.text }]}>Screen</Text>
+                <Segmented<AppOrientation>
+                  theme={appTheme}
+                  value={app.spec.orientation ?? 'portrait'}
+                  onChange={(o) => {
+                    if (o === (app.spec.orientation ?? 'portrait')) return;
+                    void changeLook({ orientation: o }, ORIENTATION_ASKS[o], `Set the screen to ${ORIENTATION_LABELS[o].toLowerCase()}.`);
+                  }}
+                  options={(['portrait', 'landscape', 'auto'] as const).map((o) => ({
+                    value: o,
+                    label: ORIENTATION_LABELS[o],
+                    icon: o === 'portrait' ? 'phone-portrait-outline' : o === 'landscape' ? 'phone-landscape-outline' : 'sync-outline',
+                  }))}
+                />
+                <Text style={[type.label, { color: appTheme.text, marginTop: space(1) }]}>Look</Text>
+                <Segmented<AppDesign>
+                  theme={appTheme}
+                  value={app.spec.design ?? 'vonmini'}
+                  onChange={(d) => {
+                    if (d === (app.spec.design ?? 'vonmini')) return;
+                    // A new look is a rewrite of the code, which only the cloud can do.
+                    if (!canCustom) return setError('Changing the look rewrites the app, so it needs the cloud. Go online and turn off private mode.');
+                    void changeLook({ design: d }, DESIGN_ASKS[d], d === 'own' ? 'Gave the app a design of its own.' : 'Restyled the app in von mini’s style.');
+                  }}
+                  options={[
+                    { value: 'own', label: 'Its own', icon: 'brush-outline' },
+                    { value: 'vonmini', label: 'von mini style', icon: 'chatbubble-ellipses-outline' },
+                  ]}
+                />
+                <Text style={[type.caption, { color: appTheme.subtle }]}>
+                  {canCustom ? 'The app updates its layout to fit, in the background.' : 'Applies now; the layout is updated to fit once you’re online.'}
+                </Text>
+              </View>
+            ) : null}
             {rc.bool('sharing') && (
               <ActionRow
                 icon="qr-code-outline"
@@ -572,14 +628,15 @@ export default function AppScreen() {
           </View>
         ))}
       <AppAiModeProvider mode={app.aiMode}>
-        <HtmlRunner appId={app.id} html={app.html ?? ''} accent={app.spec.accent} />
+        <HtmlRunner appId={app.id} html={app.html ?? ''} accent={app.spec.accent} design={app.spec.design} />
       </AppAiModeProvider>
     </View>
   );
   // HTML is the app. First build: a building screen until it's ready (the blocks are only its plan,
   // or a stand-in the person can choose when it can't be built). Updates: the current HTML stays.
   const hasHtml = !!app.html && app.htmlFor !== '-';
-  const appView = showsCode(app) || (app.spec.code && hasHtml)
+  const showingCode = showsCode(app) || (!!app.spec.code && hasHtml);
+  const appView = showingCode
     ? codeView
     : app.spec.code && !useSimple
       ? (
@@ -620,7 +677,8 @@ export default function AppScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ headerShown: false }} />
+      {/* A code app is held the way it's set to (landscape, or turning with the phone); everything else stays upright. */}
+      <Stack.Screen options={{ headerShown: false, orientation: showingCode ? SCREEN_ORIENTATION[app.spec.orientation ?? 'portrait'] : 'portrait' }} />
       {/* The ⋯ in the header: the app's actions as a sheet, for every kind of app. */}
       <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
         <Pressable style={styles.sheetBackdrop} onPress={() => setMenuOpen(false)} accessibilityLabel="Close menu">
@@ -787,6 +845,20 @@ function Tabs({
     </FadeUp>
   );
 }
+
+const SCREEN_ORIENTATION = { portrait: 'portrait', landscape: 'landscape', auto: 'all' } as const;
+const ORIENTATION_LABELS: Record<AppOrientation, string> = { portrait: 'Portrait', landscape: 'Landscape', auto: 'Auto-rotate' };
+
+/** What the code writer is asked when the setting changes, so the layout fits it. */
+const ORIENTATION_ASKS: Record<AppOrientation, string> = {
+  portrait: 'The app is now shown in portrait (held upright). Rework the layout to fit a tall, narrow screen; keep every feature, its look and its saved data.',
+  landscape: 'The app is now shown in landscape (held sideways: wide and short). Rework the layout for that shape: use the width, keep the main view within the height, put on-screen controls at the left and right edges; keep every feature, its look and its saved data.',
+  auto: 'The app now rotates with the phone. Make the layout work both held upright and sideways (reflowing with CSS, canvases re-measured on resize); keep every feature, its look and its saved data.',
+};
+const DESIGN_ASKS: Record<AppDesign, string> = {
+  own: 'Restyle the whole app with a design of its own that fits what it is: von mini’s theme classes and variables no longer exist, so define your own palette, type and components (with light and dark via :root[data-scheme="dark"]). Keep every feature, the layout logic, the wording and the saved data. Write the whole file.',
+  vonmini: 'Restyle the whole app in von mini’s design system (its classes and variables are loaded now): drop the app’s own palette, fonts and component styles outside a game’s play area. Keep every feature, the wording and the saved data. Write the whole file.',
+};
 
 const styles = StyleSheet.create({
   sheetBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' },

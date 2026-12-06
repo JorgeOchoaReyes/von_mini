@@ -225,7 +225,7 @@ export default function ListingScreen() {
         {payload.html ? (
           <FadeUp delay={60}>
             <View style={[styles.preview, { borderColor: theme.border, backgroundColor: theme.surface }]}>
-              <HtmlRunner appId={`listing-${listing.id}`} html={payload.html} accent={spec.accent} />
+              <HtmlRunner appId={`listing-${listing.id}`} html={payload.html} accent={spec.accent} design={spec.design} />
             </View>
             <Text style={[type.caption, { color: theme.subtle, textAlign: 'center', marginTop: space(2) }]}>
               A preview: add it to your apps to keep what you do in it.

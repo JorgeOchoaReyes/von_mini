@@ -34,6 +34,17 @@ await vonmini.converse(persona, turns) // one spoken AI turn: Nano replies, spok
 So even cloud-written apps keep their AI and their data on the device. Offline, or with
 `build_as_code` off in Remote Config, apps stay as blocks.
 
+**Look and orientation.** A new code app designs its own look (`design: 'own'` in the spec): the
+page gets only a minimal reset, plus `<html data-scheme="light|dark">` so it can follow the
+phone's mode with its own palette. Apps written before this, or switched to *von mini style* in
+the ⋯ menu, are drawn with von mini's comic design system instead. The runner picks the styles
+from what the code uses ([`stylesFor`](../src/ai/htmlSafety.ts)), so an app keeps looking right
+while it's being restyled. Each code app can also be set to **Portrait**, **Landscape** or
+**Auto-rotate** (`orientation` in the spec). The design picks landscape for things played sideways
+(racing, platformers), the prompt lays the app out for that shape, and the app screen locks to it
+through Expo Router's per-screen `orientation`. Changing either setting rewrites the layout to fit,
+in the background.
+
 ## Editing an app
 
 Regenerating an app to change it is the wrong shape for this problem: it is slow, it loses the

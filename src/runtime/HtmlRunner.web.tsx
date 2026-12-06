@@ -2,12 +2,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAppAI } from '../ai/appMode';
-import type { Accent } from '../spec/types';
+import type { Accent, AppDesign } from '../spec/types';
 import { kvGet } from '../storage/store';
 import { useTheme } from '../ui/theme';
+import { stylesFor } from '../ai/htmlSafety';
 import { bridgeScript, handleBridge, isBridgeRequest, wrapHtml } from './bridge';
 
-export function HtmlRunner({ appId, html, accent }: { appId: string; html: string; accent: Accent }) {
+export function HtmlRunner({ appId, html, accent, design }: { appId: string; html: string; accent: Accent; design?: AppDesign }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const ai = useAppAI();
   // Drawn with the app's own theme (and its light/dark mode), so it looks like the rest of von mini.
@@ -44,8 +45,9 @@ export function HtmlRunner({ appId, html, accent }: { appId: string; html: strin
           `window.addEventListener('message', function(e){ var m=e.data; if(m && m.__vmReply) window.__vmReply(m.id, m.ok, m.v); });`,
         theme,
         seed ?? {},
+        stylesFor(design, html),
       ),
-    [html, theme, seed],
+    [html, theme, seed, design],
   );
 
   useEffect(() => {

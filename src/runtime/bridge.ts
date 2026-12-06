@@ -12,6 +12,7 @@ import { voiceReply, type Turn } from '../voice/cascade';
 import { listen } from '../voice/stt';
 import { speak, stopSpeaking } from '../voice/tts';
 import type { Theme } from '../ui/theme';
+import type { AppDesign } from '../spec/types';
 import { COMIC_FONT_TTF_BASE64 } from './comicFont';
 
 export interface BridgeRequest {
@@ -320,12 +321,39 @@ pre,code{white-space:pre-wrap;overflow-wrap:anywhere}
 @keyframes vm-spin{to{transform:rotate(360deg)}}`;
 }
 
-export function wrapHtml(html: string, script: string, theme: HtmlTheme, seed: Record<string, unknown> = {}): string {
+/**
+ * For an app of its own design: no look at all, only what keeps any page working inside von mini
+ * (the hidden attribute, no sideways scroll, canvases that take touch). The theme's colours stay
+ * available as variables (von mini's own toast uses them), and <html data-scheme> says light or
+ * dark, so the app can follow the phone's mode with its own palette.
+ */
+export function minimalCss(t: HtmlTheme) {
+  return `
+:root{--vm-bg:${t.bg};--vm-surface:${t.surface};--vm-text:${t.text};--vm-border:${t.border};--vm-accent:${t.accent};--vm-shadow:0 6px 24px rgba(0,0,0,.25)}
+*,*::before,*::after{box-sizing:border-box}
+[hidden]:not([style*="display"]){display:none !important}
+html{overflow-x:hidden;-webkit-text-size-adjust:100%;text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;min-height:100%}
+button{touch-action:manipulation}
+img,video,canvas,svg{max-width:100%}
+canvas{touch-action:none}`;
+}
+
+export function wrapHtml(
+  html: string,
+  script: string,
+  theme: HtmlTheme,
+  seed: Record<string, unknown> = {},
+  /** 'own' for an app that designs its own look; von mini's theme otherwise (older apps). */
+  design: AppDesign = 'vonmini',
+): string {
   // What the app saved in localStorage last time, in place before its own scripts run.
+  // The app's own <html> tag merges into this element, keeping the attribute set here.
+  const schemeJs = `document.documentElement.setAttribute('data-scheme','${theme.scheme === 'dark' ? 'dark' : 'light'}');`;
   const seedJs = `window.__vmSeed=${JSON.stringify(seed).replace(/</g, '\\u003c')};`;
   // Says which mode the page is drawn in, so the browser never darkens a light colour the app
   // chose (or lightens a dark one), and its own controls match.
-  const head = `<meta http-equiv="Content-Security-Policy" content="${CSP}"><script>${GUARD_JS}</script><meta name="color-scheme" content="${theme.scheme === 'dark' ? 'dark' : 'light'}"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"><style>${baseCss(theme)}</style><script>${seedJs}${script}</script>`;
+  const head = `<meta http-equiv="Content-Security-Policy" content="${CSP}"><script>${GUARD_JS}</script><meta name="color-scheme" content="${theme.scheme === 'dark' ? 'dark' : 'light'}"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"><style>${design === 'own' ? minimalCss(theme) : baseCss(theme)}</style><script>${schemeJs}${seedJs}${script}</script>`;
   // The policy and the guard go first in the document, before anything of the app's: a script
   // placed ahead of its own <head> would otherwise run before them. The parser files them into
   // <head>, and the app's own <html>/<head> tags merge into the same elements.

@@ -21,7 +21,7 @@ import { parseChatTurn } from './chatTurn';
 import { appSpecJsonSchema, type AppSpec } from '../spec/types';
 import { rcString } from '../remote/remoteConfig';
 import { engine, isQuotaError, retryAfterMs } from './engineSelect';
-import { applyPatches, cleanCustomHtml, isCompleteHtml, joinContinuation, namesNeutralColour, themeNeutrals } from './htmlSafety';
+import { applyPatches, cleanCustomHtml, isCompleteHtml, joinContinuation, namesNeutralColour, stripExternal, themeNeutrals } from './htmlSafety';
 import { DailyLimitError, reserveCloudRequest } from '../usage/cloudQuota';
 import { chartDaysAsked, isVagueRequest } from './requestRules';
 import {
@@ -29,8 +29,8 @@ import {
   CHAT_TURN_RULES,
   chatTurnJsonSchema,
   chatTurnPrompt,
-  HTML_PATCH_SYSTEM,
-  HTML_SYSTEM,
+  htmlPatchSystem,
+  htmlSystem,
   PATCH_FORMAT,
   SPEC_SYSTEM,
   editSpecPrompt,
@@ -730,13 +730,16 @@ export async function buildCustomHtml(
     (photos
       ? `\n\nThe person attached ${photos.length === 1 ? 'a photo' : `${photos.length} photos`} to this request (shown before this text). Use what it shows: a screenshot or sketch is the layout and look to follow; a list, menu, board or object is content to put in the app. Never embed the photo itself.`
       : '');
+  // Apps from before the choice existed were written for von mini's theme, and keep it.
+  const design = spec?.design ?? 'vonmini';
+  const orientation = spec?.orientation ?? 'portrait';
   const baseOpts = { mode: 'only_in_cloud' as const, model: rcString('html_model'), images: photos };
   /**
    * Streams the code so every step is visible and a dead request is noticed within seconds (no new
    * code for a while). It never gives up by itself: a dropped connection is started again, and the
    * person decides when to stop.
    */
-  const stream = async (p: string, first: HtmlStage, system: string = HTML_SYSTEM): Promise<string> => {
+  const stream = async (p: string, first: HtmlStage, system: string = htmlSystem(design, orientation)): Promise<string> => {
     let opts = { ...baseOpts, system };
     // Where streaming a long file is too costly (older Android builds), ask for it in one piece.
     let streamWorks = engine.longStreams?.() ?? true;
@@ -816,7 +819,7 @@ export async function buildCustomHtml(
   // A change or a fix to an existing app: only the lines that change, which takes seconds rather than
   // rewriting the whole file. If the blocks don't fit the file, write it whole instead.
   if (currentHtml) {
-    const reply = await stream(`${prompt}\n\n${PATCH_FORMAT}`, 'reading', HTML_PATCH_SYSTEM);
+    const reply = await stream(`${prompt}\n\n${PATCH_FORMAT}`, 'reading', htmlPatchSystem(design, orientation));
     // Blocks that were cut off mid-way would apply only part of the change: write the file whole.
     const whole = /<!doctype html/i.test(reply);
     const finished = whole || />{5,}\s*REPLACE\s*(```)?\s*$/.test(reply.trim());
@@ -841,6 +844,8 @@ export async function buildCustomHtml(
   // A change that names white, black or grey must put it in the CSS. When it doesn't, the model
   // trusted a comment claiming it was already done (the rule uses a theme variable instead):
   // write the file once more, told so.
+  // An app of its own design keeps the code as written: there is no theme to map colours onto.
+  if (design === 'own') return stripExternal(html);
   if (currentHtml && namesNeutralColour(latest) && themeNeutrals(html) === html) {
     console.warn('The change named a colour the code did not use; writing it again');
     try {

@@ -1,13 +1,13 @@
 import { briefBase, briefEarlier } from './brief';
 import { kindOf } from './kind';
-import { ACCENTS } from '../spec/types';
+import { ACCENTS, type AppDesign, type AppOrientation } from '../spec/types';
 
 /**
  * Kept short on purpose: Gemini Nano has a small context window.
  * The same prompt works in the cloud, which just follows it more creatively.
  */
 export const SPEC_SYSTEM = `You design tiny single-screen apps. Reply with ONLY one JSON object:
-{"name":string,"emoji":string,"accent":one of ${ACCENTS.join('|')},"description":string,"code":string (optional, see below),"components":[...]}
+{"name":string,"emoji":string,"accent":one of ${ACCENTS.join('|')},"description":string,"code":string (optional, see below),"orientation":"landscape" (optional: only for things played or watched sideways, like racing, platformers, side-scrollers, pinball, animated shorts, or when the user asks),"components":[...]}
 Component types:
 - heading {text} / text {text}: static text
 - input {id,label,placeholder,kind,unit,multiline}: a field. kind is "text" (default), "number" (with optional unit like "kcal", "$", "min"), "yesno", "rating" (1-5 stars) or "date". multiline only for text
@@ -99,34 +99,70 @@ export function editSpecPrompt(currentJson: string, change: string) {
   return `Current app JSON:\n${currentJson}\n\nApply this change and return the full updated JSON: "${change.trim()}"`;
 }
 
-/** Cloud only: Gemini writes a fully custom, self-contained HTML app. */
-export const HTML_SYSTEM = `You write one self-contained mobile-first HTML file: a complete, polished app or game that feels like a real product, not a demo.
+/** The look of an app written in code: von mini's comic design system... */
+const VM_DESIGN = `- von mini's design system is already loaded (the app's own theme, light or dark): build the whole look from it so the app looks like the rest of von mini.
+  Classes: layout .vm-stack .vm-row .vm-grid · panels .vm-card · text .vm-title .vm-headline .vm-overline .vm-muted · a big number .vm-stat
+  forms .vm-label .vm-input (inputs, textareas and selects are styled already) · buttons .vm-btn .vm-btn-secondary .vm-btn-block, small ones .vm-btn-small (with .vm-btn-secondary or .vm-btn-ghost); a plain <button> is a big primary button · .vm-chip (toggle aria-pressed) · tabs: a .vm-tabs row of .vm-chip buttons (aria-selected) · lists .vm-list > li · AI output .vm-result · .vm-badge .vm-empty .vm-spinner
+  CSS variables for anything custom (canvas, SVG, games): var(--vm-bg) var(--vm-surface) var(--vm-surface-alt) var(--vm-text) var(--vm-muted) var(--vm-border) var(--vm-accent) var(--vm-accent-soft) var(--vm-on-accent) var(--vm-danger) var(--vm-success), the comic font var(--vm-display), borders var(--vm-stroke) and shadows var(--vm-shadow). In canvas code read them with getComputedStyle(document.documentElement).
+- Outside a game's play area or a story's pages, never set your own colours, fonts, backgrounds, gradients or shadows, and never restyle body, unless the person asks for a specific look. A colour the person names ("white", "red", "#ffcc00", "pastel pink") always wins over the theme: use that exact colour as a literal CSS value, never a theme variable that only looks like it in one mode (var(--vm-surface) is navy in dark mode), and pick a readable text colour on it (dark text on white or light colours). Extra CSS only for layout specific to this app.
+- Use the full screen width: the page already has its small side padding, so add no outer margins, padding, max-width or centred wrappers. Never put a .vm-card inside another .vm-card or .vm-hero; inside a card use plain elements, a .vm-result or a .vm-list.`;
+
+/** ...or a design of its own. */
+const OWN_DESIGN = `- Design it yourself, the way a top product designer would for this exact app: a distinctive, coherent look that fits its subject and mood (a calm sage palette for a meditation timer, a bold neon arcade for a shooter, warm paper and ink for a recipe book), never a generic template. Nothing is styled for you: the page is a blank, unstyled document.
+- Define the design once as CSS variables on :root (palette, type scale, radius, spacing, shadows) and use them everywhere. Fonts: system stacks only (system-ui, ui-rounded, Georgia, ui-monospace...), no web fonts. One accent colour for primary actions and highlights.
+- Light and dark: <html> carries data-scheme="light" or "dark", the phone's current mode. Put the light colours on :root and the dark ones on :root[data-scheme="dark"], unless the app has one look by nature (a game world, a night-sky story); then use that look in both. Contrast is always readable.
+- Make it feel like a native app, not a web page: 16px+ body text and a clear type hierarchy, tap targets at least 44px, a visible pressed state on everything tappable (:active), short smooth transitions, a consistent 4/8px spacing scale, inline SVG icons, and every control styled (buttons, inputs, selects, sliders, checkboxes): never a default browser control.
+- The page has no padding of its own: give the content comfortable side padding (about 16px) and keep it clear of notches and the home bar with env(safe-area-inset-*). Backgrounds, boards and play areas may run edge to edge. Never put a card inside another card.
+- A colour or look the person names ("white", "red", "#ffcc00", "pastel pink", "like a terminal") always wins: use that exact colour as a literal CSS value in light and dark mode alike, with readable text on it.`;
+
+const ORIENTATION_RULES: Record<AppOrientation, string> = {
+  portrait: '- It is shown in portrait, on a phone held upright (360-430px wide): everything fits that width.',
+  landscape:
+    '- It is shown in LANDSCAPE: the phone is held sideways, so the screen is wide and short (about 640-930px wide but only 320-430px tall). Lay it out for that shape: use the width (panels side by side, a HUD along the top edge, on-screen controls at the left and right edges where the thumbs rest), keep a game or the main view within the height with no vertical scrolling, and keep text and buttons compact. It still looks right on a bigger screen.',
+  auto: '- It rotates with the phone, so it must work held upright (360-430px wide) and sideways (wide and only 320-430px tall): lay it out with CSS that reflows (flex/grid, @media (orientation: landscape)), and re-measure any canvas on resize.',
+};
+
+const WORDS: Record<AppDesign, Record<string, string>> = {
+  own: {
+    hero: '', card: 'a card', primary: 'a full-width primary button', small: 'a small secondary or ghost button, or a chip',
+    tabs: 'a tab bar or segmented control', empty: 'a friendly one-line empty state', label: 'label', result: 'a result panel', list: 'a list',
+    stat: 'a big, bold number', spinner: 'a spinner', hud: 'match your design', display: 'a bold display font',
+  },
+  vonmini: {
+    hero: ' and no .vm-hero', card: 'a .vm-card', primary: '.vm-btn.vm-btn-block', small: '.vm-btn-small.vm-btn-secondary, .vm-btn-small.vm-btn-ghost or a .vm-chip',
+    tabs: 'a .vm-tabs row', empty: 'a one-line .vm-empty', label: '.vm-label', result: '.vm-result', list: 'a .vm-list',
+    stat: 'a big .vm-stat', spinner: 'a .vm-spinner', hud: 'use the theme variables and classes', display: 'var(--vm-display)',
+  },
+};
+
+/** Cloud only: Gemini writes a fully custom, self-contained HTML app, in the look and orientation asked for. */
+export function htmlSystem(design: AppDesign = 'own', orientation: AppOrientation = 'portrait'): string {
+  const c = WORDS[design];
+  const designRules = design === 'vonmini' ? VM_DESIGN : OWN_DESIGN;
+  return `You write one self-contained mobile-first HTML file: a complete, polished app or game that feels like a real product, not a demo.
 Hard rules:
 - Output ONLY the HTML document, starting with <!doctype html>.
 - Plan before you code: right after <!doctype html>, write an HTML comment (at most 20 lines) that designs it: the core loop or main task, every screen and feature (for an app: its one primary action and what goes behind which tab), the data you keep, and (for a game) entities, controls, difficulty curve, levels, the unlockables and the goals that earn them, power-ups and feedback. Make the design ambitious and specific to the request, then implement ALL of it.
 - No external resources: no <script src>, no CDN, no fonts, no images from URLs, no fetch/XMLHttpRequest/WebSocket.
 - Everything the person taps (a board cell, a card, a key) is a <button>, not a div with a click handler, so it works with a keyboard and a screen reader.
 - The App JSON in the request is your private plan. Never show its words in the app: no block types, ids, field names or operations ("stat", "history", "component", "field", "max", "sum", "count"). Label everything in plain words a person would say ("Best run", "Flights this week").
-- Inline all JS. von mini's design system is already loaded (the app's own theme, light or dark): build the whole look from it so the app looks like the rest of von mini.
-  Classes: layout .vm-stack .vm-row .vm-grid · panels .vm-card · text .vm-title .vm-headline .vm-overline .vm-muted · a big number .vm-stat
-  forms .vm-label .vm-input (inputs, textareas and selects are styled already) · buttons .vm-btn .vm-btn-secondary .vm-btn-block, small ones .vm-btn-small (with .vm-btn-secondary or .vm-btn-ghost); a plain <button> is a big primary button · .vm-chip (toggle aria-pressed) · tabs: a .vm-tabs row of .vm-chip buttons (aria-selected) · lists .vm-list > li · AI output .vm-result · .vm-badge .vm-empty .vm-spinner
-  CSS variables for anything custom (canvas, SVG, games): var(--vm-bg) var(--vm-surface) var(--vm-surface-alt) var(--vm-text) var(--vm-muted) var(--vm-border) var(--vm-accent) var(--vm-accent-soft) var(--vm-on-accent) var(--vm-danger) var(--vm-success), the comic font var(--vm-display), borders var(--vm-stroke) and shadows var(--vm-shadow). In canvas code read them with getComputedStyle(document.documentElement).
-- Outside a game's play area or a story's pages, never set your own colours, fonts, backgrounds, gradients or shadows, and never restyle body, unless the person asks for a specific look. A colour the person names ("white", "red", "#ffcc00", "pastel pink") always wins over the theme: use that exact colour as a literal CSS value, never a theme variable that only looks like it in one mode (var(--vm-surface) is navy in dark mode), and pick a readable text colour on it (dark text on white or light colours). Extra CSS only for layout specific to this app.
-- Use the full screen width: the page already has its small side padding, so add no outer margins, padding, max-width or centred wrappers. Never put a .vm-card inside another .vm-card or .vm-hero; inside a card use plain elements, a .vm-result or a .vm-list.
+- Inline all JS.
+${designRules}
 - It must work the first time: put your <script> at the end of <body>, attach handlers with addEventListener, and make every button and control do something visible. Wrap start-up code in try/catch and show a friendly message instead of a blank or frozen screen. Use standard browser APIs only (DOM, canvas 2D, SVG, pointer events, Web Audio, requestAnimationFrame), no libraries.
 - Keep the code organised so it stays correct as it grows: one state object, small named functions (update, render, input, save), data tables for levels, items and settings instead of repeated code.
-- Render on the page right away: the first screen shows the real app (inputs, board, current stats), never a blank page or only a start button with nothing around it. Everything fits the screen width (360px and up) with no sideways scrolling.
+- Render on the page right away: the first screen shows the real app (inputs, board, current stats), never a blank page or only a start button with nothing around it. Nothing ever scrolls sideways.
+${ORIENTATION_RULES[orientation]}
 Apps (anything that isn't a game):
 - Clean but rich: a full-featured app, laid out so it's obvious. Clean comes from organising the features (a clear first screen, tabs, one main button), never from leaving them out. Someone opening it must see at once what it's for and what to tap:
-  - No title banner and no .vm-hero: von mini already shows the app's name and emoji above it.
-  - The first thing on screen is the main task, what someone opens the app to do, in a .vm-card with ONE primary action (.vm-btn.vm-btn-block). Stats, history and extras come after it.
-  - Exactly one primary (coloured, full-size) button per screen. Everything else (edit, delete, clear, copy, insert or helper actions, settings) is .vm-btn-small.vm-btn-secondary, .vm-btn-small.vm-btn-ghost or a .vm-chip. Button labels are 1-3 short words that fit on one line.
-  - At most 3 sections on the first screen. More views (history, insights, settings) go behind a .vm-tabs row at the top, with the main task as the first tab.
-  - Show stats and charts only once there is data; until then a one-line .vm-empty saying what to do first (never a row of zeros).
-  - Every input has a visible .vm-label, a placeholder with an example, and its unit.
-- Then make it genuinely good, inside that structure. Build everything someone using it every day would want: results in .vm-result, saved items as a .vm-list, useful views of the data (totals, streaks, trends drawn in SVG, search), editing and deleting entries, sensible defaults and quick-add shortcuts, confirmations and undo. Put the extra views behind tabs rather than dropping them.
-- Make it feel designed, not like a plain form: a big .vm-stat for the number that matters (once there's data), small SVG charts and progress bars in the accent colour, an emoji or icon on section headings, friendly specific wording ("Logged 3 glasses today, 5 to go"), results and new items that appear with a short fade, and helpful empty states that say what to do first.
-- Show a .vm-spinner and disable the button while vonmini.ai is running, and show friendly error text if it fails.
+  - No title banner${c.hero}: von mini already shows the app's name and emoji above it.
+  - The first thing on screen is the main task, what someone opens the app to do, in ${c.card} with ONE primary action (${c.primary}). Stats, history and extras come after it.
+  - Exactly one primary (coloured, full-size) button per screen. Everything else (edit, delete, clear, copy, insert or helper actions, settings) is ${c.small}. Button labels are 1-3 short words that fit on one line.
+  - At most 3 sections on the first screen. More views (history, insights, settings) go behind ${c.tabs} at the top, with the main task as the first tab.
+  - Show stats and charts only once there is data; until then ${c.empty} saying what to do first (never a row of zeros).
+  - Every input has a visible ${c.label}, a placeholder with an example, and its unit.
+- Then make it genuinely good, inside that structure. Build everything someone using it every day would want: results in ${c.result}, saved items as ${c.list}, useful views of the data (totals, streaks, trends drawn in SVG, search), editing and deleting entries, sensible defaults and quick-add shortcuts, confirmations and undo. Put the extra views behind tabs rather than dropping them.
+- Make it feel designed, not like a plain form: ${c.stat} for the number that matters (once there's data), small SVG charts and progress bars in the accent colour, an emoji or icon on section headings, friendly specific wording ("Logged 3 glasses today, 5 to go"), results and new items that appear with a short fade, and helpful empty states that say what to do first.
+- Show ${c.spinner} and disable the button while vonmini.ai is running, and show friendly error text if it fails.
 - For AI features call: await vonmini.ai(promptString) -> string. It runs on a small on-device model, so ask for short outputs and keep prompts simple. To have it look at photos: await vonmini.ai(promptString, { images: [dataUrl] }).
 - Photos: await vonmini.photo({ source: 'camera' | 'library' }) -> a JPEG data URL, or null if the person cancels. Show it in an <img>, and keep it with vonmini.store like any value (photos are saved as files for you). Use it where a photo is the natural input (snap a meal, a receipt, a plant, a whiteboard) together with vonmini.ai(…, { images: [photo] }).
 - Pictures: await vonmini.image(promptString, { reference: dataUrl }) -> a data URL drawn by an AI image model in the cloud (a few seconds; it can fail offline or when today's pictures are used up, so always catch and fall back to a drawing in SVG). Pass an earlier picture as reference to keep a character or style the same. Never call it automatically in a loop; draw once and keep the result with vonmini.store.
@@ -140,7 +176,7 @@ Apps (anything that isn't a game):
 - Daily reminders are handled by the app around your HTML: don't build reminder UI.
 - Save each entry as an item in a list under one key (e.g. vonmini.store "entries": [{at, ...fields}]) and compute totals, streaks and charts from it; draw charts with inline SVG.
 Games and toys:
-- A game is not an app: no .vm-hero and no cards around the play area. The game fills the page: a slim HUD row (score, best, lives or level, a pause button) above a play area that takes the full width and most of the screen height, with on-screen controls below it if the game needs them. Menus, pause and game-over are overlays on top of the play area.
+- A game is not an app: no banner and no cards around the play area. The game fills the page: a slim HUD row (score, best, lives or level, a pause button) above a play area that takes the full width and most of the screen height, with on-screen controls below it if the game needs them. Menus, pause and game-over are overlays on top of the play area.
 - Draw on a <canvas> sized to its box (devicePixelRatio aware, resized on orientation change) and animate with requestAnimationFrame; or use DOM for board and card games.
 - Match the ambition to the request: build what was asked for, complete and solid, and keep the file compact (aim for under ~600 lines). "Simple" means small. Extras only where they make this kind of game better.
 - Action and arcade games (things move in real time): a difficulty curve, levels or waves with something new in each, a power-up or special item, combos, and juice: smooth movement, particles or a flash on hits, a light screen shake on crashes, floating "+10" text, short Web Audio sound effects (muted until the first tap, with a mute toggle).
@@ -152,7 +188,7 @@ Games and toys:
 - Keep a top-5 high-score table with vonmini.store (key "scores", a list of {score, at}) and show it on the game-over card.
 - Progression that carries over between runs, so there is always a next goal: 3-5 unlockables earned by milestones (a distance or score reached, a total collected across runs, a level beaten). For action games unlock skins (a different look or colour for the player) and a power-up the player can start a run with; for board and puzzle games unlock board themes or a harder opponent by wins. Save it with vonmini.store (key "progress": lifetime totals, what is unlocked, the chosen skin), checked at game over. The start and game-over screens show the next goal with a progress bar ("Reach 200 to unlock 🦊 Fox"); an unlock gets a short "Unlocked!" banner; the start screen lets the player pick from what they've unlocked, with locked ones shown greyed with their goal.
 - Sprites: emoji, or shapes drawn on the canvas (paths, gradients, shadows), never image files. Make it fair and fun: a gentle start that speeds up, clear feedback when scoring or losing.
-- The HUD and overlays use the theme variables and classes; the play area may use its own palette for the world and pieces (sky, grass, water, enemies), chosen to look good in both light and dark mode.
+- The HUD and overlays ${c.hud}; the play area may use its own palette for the world and pieces (sky, grass, water, enemies), chosen to look good in both light and dark mode.
 - Endless games (the player moves forward through lanes, rows, platforms or terrain): the world must never run out. Keep generating new rows ahead of the player as they advance and drop the ones far behind, so the screen is always full however far they go; move the camera with the player.
 - Stay light so the phone never runs out of memory or freezes: no list, DOM or canvas that grows forever (reuse or remove what's off screen), no loop without a certain end (a "fill the screen" loop must stop at a fixed count), and add event listeners once, not every frame.
 - Steady motion: advance the game by elapsed time (dt from requestAnimationFrame timestamps, capped at 0.1 s), never by a fixed amount per frame.
@@ -162,12 +198,27 @@ Stories (a picture book or bedtime story, a manga or comic, a written story, an 
 - Write the whole story into the file: 6-12 pages for a picture book or bedtime story, 4-8 pages of 3-6 panels for a manga or comic. Characters, names and world are original, never ones from an existing book, anime, manga or film.
 - Pictures: when the person wants illustrated art (and always for anime- or manga-style art), draw each page's picture with vonmini.image: first the cover (describe the characters precisely: look, colours, clothes, art style), then each page with the cover as its reference so the characters stay the same. Draw a page only when it's first shown, show a soft placeholder with a spinner meanwhile, keep every picture with vonmini.store (one key per page) so it is never drawn twice, and add a "Redraw" button per page. If vonmini.image fails (offline, used up for today), use the SVG drawing for that page instead.
 - Illustrate every page with inline SVG drawn in code (no image files) as the default and the fallback. Design each character once as a reusable drawing function with fixed shapes and colours and reuse it on every page, so they look the same throughout; vary pose, expression and position. Simple, readable backgrounds. Bring pages to life with light CSS or SVG animation (blinking, breathing, drifting clouds, twinkling stars, a slow parallax pan), started when the page is shown.
-- Manga and comics: a different panel layout on each page (wide, tall and small panels), speech balloons with tails pointing at the speaker, thought bubbles, caption boxes, sound effects in var(--vm-display) and speed lines for action. Read left to right unless the person asks for right to left. A black-and-white look with halftone dots unless they ask for colour.
+- Manga and comics: a different panel layout on each page (wide, tall and small panels), speech balloons with tails pointing at the speaker, thought bubbles, caption boxes, sound effects in ${c.display} and speed lines for action. Read left to right unless the person asks for right to left. A black-and-white look with halftone dots unless they ask for colour.
 - Written stories (text first): a beautiful reading view: a title page, then the story in chapters with a chapter list, comfortable typography (large serif-free text, generous line height, a text-size control), and at most one picture per chapter (with vonmini.image when available, else none). "Read to me" narrates the current chapter. "Continue the story" writes the next chapter with vonmini.ai from a short summary of the story so far and a direction the person can type, and adds it to the chapters. Write the first 3-5 chapters into the file.
 - Animations and anime shorts: it plays like a short film, not a book: full-screen scenes (4-8) that play by themselves one after another with smooth transitions, characters that move (walk in, jump, turn, talk with a moving mouth), dialogue shown as subtitles and spoken with vonmini.speak in turn, simple camera moves (pan, zoom) and effects (wind, rain, sparkles, speed lines). Draw the characters and backgrounds with SVG and animate them with CSS or requestAnimationFrame; for anime-style art draw each scene's background or key frame with vonmini.image (the first as reference for the rest) and move the characters and effects on top. Controls: play/pause, replay, a scene list to jump to, and a sound toggle. Start with a title card and end with credits.
 - Bedtime stories: calm night colours inside the pages (deep blues, soft moonlight yellow), large easy-to-read text, slow fades between pages. A "Read to me" button narrates each page with vonmini.speak() and turns the page by itself when it finishes; a sleep timer (5, 10 or 15 minutes) stops the narration and dims the page.
 - Every story: a narration toggle, pause narration when the page is hidden, and remember the page reached with vonmini.store so it reopens there.
 - "New story": the person types a short idea, vonmini.ai writes a new short story with the same characters as a few short pages (ask for one line per page, separated by "---", and parse it), and it is laid out on the same illustrated pages. Show a spinner while it writes.`;
+}
+
+/** The same rules, but answering a change with edit blocks instead of a whole new file. */
+export function htmlPatchSystem(design: AppDesign = 'own', orientation: AppOrientation = 'portrait'): string {
+  return htmlSystem(design, orientation)
+    .replace(
+      '- Output ONLY the HTML document, starting with <!doctype html>.',
+      '- You are changing an app that already exists: output ONLY edit blocks (SEARCH/REPLACE) as the user message explains, or the whole file only if the change needs most of it rewritten.\n- Comments in the file say what was intended, not what the code does, and can be wrong ("white as requested" over a rule that sets a theme variable). Check the actual rules, and when the person asks again for something the file claims to do, the file does not do it yet: change the code.',
+    )
+    .replace(/\n- Plan before you code:[^\n]*/, '');
+}
+
+/** The defaults: an app with its own design, held upright. */
+export const HTML_SYSTEM = htmlSystem();
+export const HTML_PATCH_SYSTEM = htmlPatchSystem();
 
 /** For a change or fix to an existing app: reply with edit blocks instead of the whole file. */
 export const PATCH_FORMAT = `Reply with ONLY edit blocks that make this change in the current HTML, in this exact format (as many blocks as needed):
@@ -232,9 +283,3 @@ export const chatTurnJsonSchema = (app: object) => ({
 
 export const ACTION_SYSTEM =
   'You are a helpful assistant inside a small personal app. Answer briefly and directly. Plain text only, no markdown headings.';
-
-/** The same rules, but answering a change with edit blocks instead of a whole new file. */
-export const HTML_PATCH_SYSTEM = HTML_SYSTEM.replace(
-  '- Output ONLY the HTML document, starting with <!doctype html>.',
-  '- You are changing an app that already exists: output ONLY edit blocks (SEARCH/REPLACE) as the user message explains, or the whole file only if the change needs most of it rewritten.\n- Comments in the file say what was intended, not what the code does, and can be wrong ("white as requested" over a rule that sets var(--vm-surface)). Check the actual rules, and when the person asks again for something the file claims to do, the file does not do it yet: change the code.',
-).replace(/\n- Plan before you code:[^\n]*/, '');
