@@ -1,5 +1,5 @@
 import { DATA_TOKENS } from './stats';
-import { ACCENTS, COMPONENT_TYPES, type AppSpec, type SpecComponent } from './types';
+import { ACCENTS, COMPONENT_TYPES, DESIGNS, ORIENTATIONS, type AppDesign, type AppOrientation, type AppSpec, type SpecComponent } from './types';
 
 const MAX_COMPONENTS = 12;
 const str = (v: unknown, max = 400) => (typeof v === 'string' ? v.trim().slice(0, max).trim() : undefined);
@@ -492,6 +492,8 @@ export function sanitizeSpec(raw: unknown, opts: { rescue?: boolean } = {}): App
     accent,
     description: str(r.description, 160) ?? '',
     ...(str(r.code, 1000) ? { code: str(r.code, 1000) } : {}),
+    ...(DESIGNS.includes(r.design as never) ? { design: r.design as AppDesign } : {}),
+    ...(ORIENTATIONS.includes(r.orientation as never) && r.orientation !== 'portrait' ? { orientation: r.orientation as AppOrientation } : {}),
     components: normalizeLayout(components),
   };
 }

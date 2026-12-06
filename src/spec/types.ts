@@ -105,7 +105,20 @@ export interface AppSpec {
    * The blocks are the closest version that works everywhere; the custom one is the real thing.
    */
   code?: string;
+  /**
+   * The look of an app written in code. 'own': the app designs itself (its own palette, type and
+   * components). 'vonmini': drawn with von mini's comic design system. Unset means 'vonmini', which
+   * is what every app written before this choice existed was built for.
+   */
+  design?: AppDesign;
+  /** How an app written in code is held. Unset means portrait. */
+  orientation?: AppOrientation;
 }
+
+export const DESIGNS = ['own', 'vonmini'] as const;
+export type AppDesign = (typeof DESIGNS)[number];
+export const ORIENTATIONS = ['portrait', 'landscape', 'auto'] as const;
+export type AppOrientation = (typeof ORIENTATIONS)[number];
 
 /** Flat JSON Schema, kept simple so a small on-device model can follow it. */
 export const appSpecJsonSchema = {
@@ -116,6 +129,7 @@ export const appSpecJsonSchema = {
     accent: { type: 'string', enum: [...ACCENTS] },
     description: { type: 'string' },
     code: { type: 'string' },
+    orientation: { type: 'string', enum: [...ORIENTATIONS] },
     components: {
       type: 'array',
       items: {

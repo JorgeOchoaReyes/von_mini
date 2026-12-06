@@ -9,6 +9,7 @@ import { useAI } from '../../ai/AIContext';
 import { StoppedError } from '../../ai/stoppable';
 import { backgroundWork } from '../../ai/background';
 import { buildAppProgressive, type BuildEvent, type ProgressStep, type SpecPeek } from '../../ai/hybrid';
+import { asFullApp } from '../../ai/requestRules';
 import { onCloudWait } from '../../ai/engineSelect';
 import { ensureAlertPermission, notify, notifyIfInBackground } from '../../alerts/notifications';
 import { AddShared } from '../../share/AddShared';
@@ -160,10 +161,12 @@ export default function Home() {
       // Asked for code: make sure the design carries a brief, so the custom version gets written.
       // Offline or in private mode the brief waits, and the code is written once the cloud is back.
       // A photo only helps the code writer, so a build with one always gets a code version.
-      const spec =
+      const briefed =
         (asCode || attached.length) && !built.spec.code
           ? { ...built.spec, code: `Build it exactly as asked${attached.length ? ', using the attached photo' : ''}: "${value.slice(0, 400)}"` }
           : built.spec;
+      // A new app in code designs its own look, held the way it's meant to be used.
+      const spec = briefed.code ? asFullApp(value, briefed) : briefed;
       const app: SavedApp = {
         id: newId(),
         request: value,

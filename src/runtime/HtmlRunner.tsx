@@ -6,11 +6,12 @@ import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTyp
 import { AppState, Text, View } from 'react-native';
 
 import { useAppAI } from '../ai/appMode';
-import type { Accent } from '../spec/types';
+import type { Accent, AppDesign } from '../spec/types';
 import { reportRuntimeError } from '../chat/customJobs';
 import { clearRunning, noteRunning } from '../diagnostics/crashNotes';
 import { kvGet } from '../storage/store';
 import { space, type, useTheme } from '../ui/theme';
+import { stylesFor } from '../ai/htmlSafety';
 import { bridgeScript, handleBridge, isBridgeRequest, wrapHtml } from './bridge';
 
 // Upstream typings default the class generic to `undefined`, which collapses props to `never`
@@ -18,7 +19,7 @@ import { bridgeScript, handleBridge, isBridgeRequest, wrapHtml } from './bridge'
 type WebViewHandle = { injectJavaScript(script: string): void };
 const WebView = WebViewBase as unknown as ComponentType<WebViewProps & RefAttributes<WebViewHandle>>;
 
-export function HtmlRunner({ appId, html, accent }: { appId: string; html: string; accent: Accent }) {
+export function HtmlRunner({ appId, html, accent, design }: { appId: string; html: string; accent: Accent; design?: AppDesign }) {
   const ref = useRef<WebViewHandle>(null);
   const ai = useAppAI();
   // Drawn with the app's own theme (and its light/dark mode), so it looks like the rest of von mini.
@@ -39,8 +40,8 @@ export function HtmlRunner({ appId, html, accent }: { appId: string; html: strin
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const theme = useMemo(() => fresh, [fresh.scheme, fresh.accent]);
   const source = useMemo(
-    () => ({ html: wrapHtml(html, bridgeScript('window.ReactNativeWebView.postMessage'), theme, seed ?? {}) }),
-    [html, theme, seed],
+    () => ({ html: wrapHtml(html, bridgeScript('window.ReactNativeWebView.postMessage'), theme, seed ?? {}, stylesFor(design, html)) }),
+    [html, theme, seed, design],
   );
 
   // A page that crashes (Android kills its renderer, e.g. when it runs out of memory) or freezes

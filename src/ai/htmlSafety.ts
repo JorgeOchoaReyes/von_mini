@@ -1,3 +1,5 @@
+import type { AppDesign } from '../spec/types';
+
 /**
  * Custom apps run alone on the phone, offline: anything they load from the internet would never
  * arrive (and would leak that the app was opened). The model is told so, but occasionally still
@@ -171,4 +173,15 @@ export function joinContinuation(head: string, tail: string): string {
     if (head.endsWith(tail.slice(0, n))) return head + tail.slice(n);
   }
   return head + tail;
+}
+
+/**
+ * Which styles an app's code needs when it runs. Apps from before the choice existed (no design
+ * set) were all written for von mini's theme. Otherwise the code itself says: code written for
+ * the theme uses its classes and variables, so it keeps them while it's being restyled (a switch
+ * of look takes a minute to write) and after a restore of an older version.
+ */
+export function stylesFor(design: AppDesign | undefined, html: string): AppDesign {
+  if (!design) return 'vonmini';
+  return /\bvm-(card|btn|stack|row|grid|title|headline|chip|tabs|list|result|stat|label|input|muted|empty|spinner|hero|badge|overline)\b|--vm-(bg|surface|text|accent|muted|border|display)/.test(html) ? 'vonmini' : 'own';
 }

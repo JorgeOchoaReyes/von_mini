@@ -1,3 +1,5 @@
+import type { AppSpec } from '../spec/types';
+
 /**
  * Small, exact rules about what a person asked for, kept free of app imports so they can be tested
  * on their own.
@@ -17,4 +19,16 @@ export function chartDaysAsked(message: string): number | null {
   if (/\b(two|2) weeks\b/i.test(message)) return 14;
   if (/\b(last|past|a|one) week\b|\bweekly\b/i.test(message)) return 7;
   return null;
+}
+
+/** Asked to hold the phone sideways, or something played sideways by nature. */
+const LANDSCAPE_ASKED = /\b(landscape|sideways|horizontal(ly)? (mode|screen)|wide ?screen|side.?scroll(er|ing)?|platformer|racing|racer|pinball)\b/i;
+
+/**
+ * A new app written in code: it designs its own look (von mini's comic theme is for the blocks),
+ * and it's held sideways when that's how it is used, if the design didn't already say.
+ */
+export function asFullApp(request: string, spec: AppSpec): AppSpec {
+  const orientation = spec.orientation ?? (LANDSCAPE_ASKED.test(request) ? 'landscape' : undefined);
+  return { ...spec, design: spec.design ?? 'own', ...(orientation ? { orientation } : {}) };
 }
