@@ -74,12 +74,29 @@ class NanoBridgeModule : Module() {
     // launch can say exactly what failed (see takeNativeCrash and src/diagnostics/crashNotes.ts).
     OnCreate { installCrashRecorder() }
 
+    /**
+     * The Java heap in use and its limit, in bytes. Android closes the app when it's full, so the
+     * app watches it, frees what it can when it runs high, and notes which screen was open.
+     */
+    Function("memoryUsage") {
+      val rt = Runtime.getRuntime()
+      mapOf("used" to (rt.totalMemory() - rt.freeMemory()).toDouble(), "max" to rt.maxMemory().toDouble())
+    }
+
+    /** Lets go of the cached AI models (rebuilt on the next request) and asks for a collection. */
+    Function("trimMemory") {
+      models.clear()
+      imageModels.clear()
+      System.gc()
+    }
+
     /** The last native crash's stack trace, once (then forgotten), or null. */
     Function("takeNativeCrash") {
       val prefs = appContext.reactContext?.getSharedPreferences(CRASH_PREFS, Context.MODE_PRIVATE) ?: return@Function null
       val last = prefs.getString("last", null)
-      prefs.edit().remove("last").apply()
-      last
+      val heap = prefs.getString("heap", null)
+      prefs.edit().remove("last").remove("heap").apply()
+      if (last != null && heap != null) "[memory $heap] $last" else last
     }
 
     /**
@@ -222,7 +239,8 @@ class NanoBridgeModule : Module() {
           if (piece.isEmpty()) return@collect
           source = if (response.inferenceSource == InferenceSource.ON_DEVICE) "on_device" else "in_cloud"
           // Some SDK versions emit cumulative text and others deltas: keep only what's new.
-          val cumulative = all.isNotEmpty() && piece.length > all.length && piece.regionMatches(0, all.toString(), 0, all.length)
+          // Compared in place: copying the whole text so far on every chunk made heaps of garbage.
+          val cumulative = all.isNotEmpty() && piece.length > all.length && piece.startsWith(all)
           val fresh = if (cumulative) piece.substring(all.length) else piece
           all.append(fresh)
           pending.append(fresh)
@@ -333,6 +351,8 @@ class NanoBridgeModule : Module() {
       try {
         context.getSharedPreferences(CRASH_PREFS, Context.MODE_PRIVATE).edit()
           .putString("last", "${error.javaClass.name} on ${thread.name}: ${Log.getStackTraceString(error)}".take(4000))
+          // How full memory was, and of how much: says whether a leak or one big thing did it.
+          .putString("heap", Runtime.getRuntime().let { "${(it.totalMemory() - it.freeMemory()) / 1_048_576} of ${it.maxMemory() / 1_048_576} MB" })
           .commit()
       } catch (_: Throwable) {
       }

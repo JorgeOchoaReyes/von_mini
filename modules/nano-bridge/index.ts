@@ -35,6 +35,10 @@ declare class NanoBridgeModule extends NativeModule<NanoBridgeEvents> {
     json: boolean,
     deviceModel: DeviceModel,
   ): Promise<{ text: string; source: 'on_device' | 'in_cloud' }>;
+  /** The Java heap in use and its limit, in bytes. Newer APKs only. */
+  memoryUsage?(): { used: number; max: number };
+  /** Frees the cached AI models and asks for a garbage collection. Newer APKs only. */
+  trimMemory?(): void;
   /** The last native crash's stack trace (then forgotten), or null. Newer APKs only. */
   takeNativeCrash?(): string | null;
   /** True when this build can send photos and generate images. Newer APKs only. */
