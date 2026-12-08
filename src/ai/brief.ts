@@ -33,5 +33,5 @@ export function withLatestChange(brief: string, message: string, earlier: ChatLi
       return `${m.role === 'user' ? 'User' : 'von mini'}: ${text.length > EARLIER_CHARS ? `${text.slice(0, EARLIER_CHARS)}…` : text}`;
     });
   const chat = lines.length ? `\n\nEarlier in this chat (already done):\n${lines.join('\n')}` : '';
-  return `${base}${chat}\n\nLatest change #${n}: ${message.trim().slice(0, 400)}`;
+  return `${base}${chat}\n\nLatest change #${n}: ${message.trim().slice(0, 700)}`;
 }

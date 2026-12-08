@@ -10,14 +10,14 @@
  * Builds prefer the cloud for quality but still succeed on Nano offline; everything users do
  * inside their apps prefers the device, so their data stays local and costs nothing.
  */
-import { briefEarlier, withLatestChange } from './brief';
+import { briefBase, briefEarlier, withLatestChange } from './brief';
 import { activeProvider, providerReady } from './provider/store';
 import { kindOf, storyBrief } from './kind';
 import { onDeviceOnly } from '../config';
 import { describeChanges } from '../spec/diff';
 import { sanitizeSpec, extractJson } from '../spec/validate';
 import { ASKS_CODE, explainConnections, VAGUE_FIX, vetEdit } from './vet';
-import { parseChatTurn } from './chatTurn';
+import { parseChatTurn, parseCodeChat } from './chatTurn';
 import { appSpecJsonSchema, type AppSpec } from '../spec/types';
 import { rcString } from '../remote/remoteConfig';
 import { engine, isQuotaError, retryAfterMs } from './engineSelect';
@@ -27,6 +27,9 @@ import { chartDaysAsked, isVagueRequest } from './requestRules';
 import {
   ACTION_SYSTEM,
   CHAT_TURN_RULES,
+  CODE_CHAT_SYSTEM,
+  codeChatJsonSchema,
+  codeChatPrompt,
   chatTurnJsonSchema,
   chatTurnPrompt,
   htmlPatchSystem,
@@ -484,7 +487,7 @@ export async function editApp(
 export type ChatReply =
   | { kind: 'answer'; text: string; source: InferenceSource }
   /** `reply` is the model's own one-line summary; `changes` is computed locally from the diff. */
-  | { kind: 'edit'; spec: AppSpec; changes: string[]; reply: string; source: InferenceSource };
+  | { kind: 'edit'; spec: AppSpec; changes: string[]; reply: string; source: InferenceSource; said?: string };
 
 const CHAT_STEPS = ['Reading your message', 'Updating your app', 'Checking the result'];
 
@@ -547,10 +550,15 @@ export async function chatAboutApp(
   onEvent: (e: BuildEvent) => void = () => undefined,
   /** Photos sent with the message. */
   images?: ImageData[],
+  /** The app's current code, when it's written in code: the chat reads it to talk about it. */
+  html?: string,
 ): Promise<ChatReply> {
   checkLocal(ctx);
+  // A code app with its code written, online: a real conversation about it (see codeChat).
+  const talk = !!spec.code && !!html && !local(ctx) && !onDeviceOnly;
   // "Fix it" with nothing to go on: ask what's wrong rather than change something at random.
-  if (VAGUE_FIX.test(message) && !history.length) {
+  // (A code app's chat reads the code, and can look for what's wrong itself.)
+  if (VAGUE_FIX.test(message) && !history.length && !talk && !images?.length) {
     return {
       kind: 'answer',
       source: 'on_device',
@@ -571,7 +579,7 @@ export async function chatAboutApp(
   }
   // Things only a custom version can do (a running timer, a stopwatch, a countdown): no block can,
   // so write or extend the custom version directly instead of hoping the model works that out.
-  if (ADDS_CODE_ONLY_FEATURE.test(message) && message.length < 300) {
+  if (ADDS_CODE_ONLY_FEATURE.test(message) && message.length < 300 && !talk) {
     const asked = message.trim();
     const brief = spec.code
       ? `${spec.code}\nAlso: ${asked}`
@@ -594,9 +602,18 @@ export async function chatAboutApp(
     const { code: _gone, ...blocks } = spec;
     return { kind: 'edit', spec: blocks, changes: describeChanges(spec, blocks), reply: 'Back to the simpler version.', source: 'on_device' };
   }
-  // An app built in code is its HTML; the JSON is only its plan, which the chat model sees. It
-  // can't tell why "the road stops appearing after a few jumps", so it would answer that it doesn't
-  // understand. Anything that isn't a question goes straight to the code, in the user's words.
+  if (talk) {
+    try {
+      return await codeChat(spec, html!, history, message, ctx, onEvent, images);
+    } catch (e) {
+      // Out of requests: say so. A question needs the answer; a change still goes to the code below.
+      if (e instanceof DailyLimitError) throw e;
+      if (IS_QUESTION.test(message)) throw explainCloudError(e);
+    }
+  }
+  // Offline, or the conversation failed: the JSON is only the app's plan, which can't explain its
+  // code ("the road stops appearing after a few jumps"). Anything that isn't a question goes
+  // straight to the code, in the user's words.
   if (spec.code && !IS_QUESTION.test(message)) {
     // The recent chat goes along, so a follow-up ("no, the legs too", "yes, do that") makes sense.
     const next = { ...spec, code: withLatestChange(spec.code, message, history) };
@@ -679,6 +696,47 @@ export function isMaxTokens(e: unknown): boolean {
 }
 
 /** A question about the app ("how do I score?", "what does the shield do"), not a change. */
+/**
+ * Briefs whose code rewrite was already paid for by the chat turn that asked for it, so one
+ * change costs one request from the daily allowance, as it did before the chat could talk.
+ */
+const prepaidBriefs = new Set<string>();
+
+/**
+ * A chat turn about an app written in code, like talking to its developer: the model reads the
+ * code and the conversation, then answers, explains, suggests or asks, or says what it will change
+ * and writes the instruction the code writer then follows. Its words are shown before the change.
+ */
+async function codeChat(
+  spec: AppSpec,
+  html: string,
+  history: { role: string; text: string }[],
+  message: string,
+  ctx: RouteContext,
+  onEvent: (e: BuildEvent) => void,
+  images?: ImageData[],
+): Promise<ChatReply> {
+  await meterCloud('only_in_cloud', ctx, true);
+  const step = (state: ProgressStep['state']) => onEvent({ type: 'step', step: { id: 'talk', label: 'Reading your app', state } });
+  step('active');
+  const prompt = codeChatPrompt(html, briefBase(spec.code ?? '').slice(0, 500), history.slice(-12), message);
+  const opts = { mode: 'only_in_cloud' as const, model: rcString('html_model'), system: CODE_CHAT_SYSTEM, json: true, schema: codeChatJsonSchema, images };
+  let turn: { reply: string; change: string | null };
+  try {
+    turn = parseCodeChat((await withDeadline(engine.generate(prompt, opts), REQUEST_MS)).text);
+  } catch (e) {
+    // One retry for an unreadable answer; anything else is reported by the caller.
+    if (!(e instanceof SyntaxError || /JSON|empty reply/i.test(e instanceof Error ? e.message : ''))) throw e;
+    onEvent({ type: 'retry' });
+    turn = parseCodeChat((await withDeadline(engine.generate(`${prompt}\n\nReturn valid JSON only, no other text.`, opts), REQUEST_MS)).text);
+  }
+  step('done');
+  if (!turn.change) return { kind: 'answer', source: 'in_cloud', text: turn.reply };
+  const next = { ...spec, code: withLatestChange(spec.code ?? '', turn.change, history) };
+  prepaidBriefs.add(next.code);
+  return { kind: 'edit', spec: next, changes: describeChanges(spec, next), reply: turn.reply, said: turn.reply || undefined, source: 'in_cloud' };
+}
+
 const IS_QUESTION = /\?\s*$|^\s*(what|how|why|when|where|who|which|does|do|is|are|should|explain)\b/i;
 
 /** "Go back to the blocks", "use the widgets again", "stop using code". */
@@ -723,7 +781,8 @@ export async function buildCustomHtml(
   // The design may carry a brief for exactly what to write (see AppSpec.code).
   if (onDeviceOnly) throw new Error('Custom apps need the cloud, and this build runs in offline (on-device only) mode.');
   if (local(ctx)) throw new Error('Custom apps are written by Gemini in the cloud. Connect to the internet and turn off private mode.');
-  await meterCloud('only_in_cloud', ctx, true);
+  // Already counted when the chat asked for this change (see codeChat).
+  if (!(spec?.code && prepaidBriefs.delete(spec.code))) await meterCloud('only_in_cloud', ctx, true);
   const photos = errors?.length ? undefined : images?.length ? images : undefined;
   const prompt =
     htmlPrompt(request, spec && JSON.stringify({ ...spec, code: undefined }), spec?.code, currentHtml, errors) +

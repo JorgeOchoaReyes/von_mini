@@ -15,3 +15,12 @@ export function parseChatTurn(text: string): { reply: string; app: AppSpec | nul
   return { reply, app };
 }
 
+
+/** Reads a chat turn about an app written in code: what to say, and the change to make, if any. */
+export function parseCodeChat(text: string): { reply: string; change: string | null } {
+  const raw = extractJson(text) as Record<string, unknown>;
+  const reply = typeof raw?.reply === 'string' ? raw.reply.trim() : '';
+  const change = typeof raw?.change === 'string' && raw.change.trim() && !/^null$/i.test(raw.change.trim()) ? raw.change.trim().slice(0, 700) : null;
+  if (!reply && !change) throw new Error('The model returned an empty reply.');
+  return { reply, change };
+}

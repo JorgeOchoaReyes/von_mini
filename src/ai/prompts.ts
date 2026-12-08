@@ -274,6 +274,36 @@ export function chatTurnPrompt(specJson: string, history: { role: string; text: 
   return `App JSON:\n${specJson}\n\n${convo ? `Conversation so far:\n${convo}\n\n` : ''}User: ${message.trim()}`;
 }
 
+/**
+ * Chatting about an app written in code: the model reads its HTML and talks it over like a
+ * collaborator. It answers, explains, suggests and asks; when a change is wanted it says what it
+ * will do and writes a precise instruction for the code writer, which runs after it answers.
+ */
+export const CODE_CHAT_SYSTEM = `You are von mini, chatting with the person about an app or game you wrote for them. You can read its current HTML code. Talk like a friendly, capable collaborator: plain words, short, never code.
+Reply with ONLY one JSON object: {"reply":string,"change":string|null}
+- They ask for a change and it's clear enough: set "change" and say in "reply", in 1-2 sentences, what you'll do ("I'll ..."). If they left something open, pick a sensible default and mention it ("I'll make them 30% slower; say if you want more"). Don't ask when a reasonable default exists.
+- They report a problem ("the ghosts don't move", "it says game over at the start", "the button does nothing"): find the cause in the code, say briefly what was wrong, and set "change" to the fix.
+- They ask a question (how something works, why something happens, what they could add): answer from the code in 1-4 short sentences and set "change" to null. If it reveals a bug or an easy improvement, offer it ("Want me to fix that?").
+- They're brainstorming, or the ask could mean quite different things: set "change" to null and suggest 2-3 concrete options, or ask one short question.
+- They agree to something you offered ("yes", "do it", "the second one", "sure"): make exactly that change.
+- "change" is a precise instruction for the programmer who edits this code: what to change, where (name the functions, elements or values involved), the exact new behaviour, and anything agreed earlier in the chat. At most 80 words. Only what they want: never redesign or add unrelated features.
+- Never say it's already done: the change is made after you answer.
+- Impossible here (internet, live data, accounts, other people, other apps): set "change" to null and say what it can do instead.`;
+
+const MAX_CODE_IN_CHAT = 180_000;
+
+export function codeChatPrompt(html: string, brief: string, history: { role: string; text: string }[], message: string) {
+  const code = html.length > MAX_CODE_IN_CHAT ? `${html.slice(0, MAX_CODE_IN_CHAT)}\n<!-- (rest of the code cut off) -->` : html;
+  const convo = history.map((m) => `${m.role === 'user' ? 'User' : 'von mini'}: ${m.text}`).join('\n');
+  return `What the app is: ${brief}\n\nIts current code:\n\`\`\`html\n${code}\n\`\`\`\n\n${convo ? `Conversation so far:\n${convo}\n\n` : ''}User: ${message.trim()}`;
+}
+
+export const codeChatJsonSchema = {
+  type: 'object',
+  properties: { reply: { type: 'string' }, change: { anyOf: [{ type: 'string' }, { type: 'null' }] } },
+  required: ['reply', 'change'],
+};
+
 /** JSON schema for a chat turn, for runtimes that can constrain output (Gemini Nano on the web). */
 export const chatTurnJsonSchema = (app: object) => ({
   type: 'object',
