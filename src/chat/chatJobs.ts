@@ -110,7 +110,7 @@ export async function sendMessage(appId: string, text: string, ctx: RouteContext
       .slice(0, -1)
       .map((m) => ({ role: m.role, text: m.text }));
     // Keeps going if the user switches apps (see background.ts).
-    const turn = backgroundWork('Updating your app…', () => chatAboutApp(app.spec, history, message, ctx, (e) => applyEvent(appId, e), photos.length ? photos : undefined), {
+    const turn = backgroundWork('Updating your app…', () => chatAboutApp(app.spec, history, message, ctx, (e) => applyEvent(appId, e), photos.length ? photos : undefined, app.html), {
       resumeNote: { title: `${app.spec.emoji} ${app.spec.name}`, body: 'Your phone paused the change. Open von mini to finish it.', url: `/app/${appId}` },
     });
     stops.set(appId, turn.stop);
@@ -137,6 +137,11 @@ export async function sendMessage(appId: string, text: string, ctx: RouteContext
             text: 'Got it. I’ll make this change to the app as soon as you’re online.',
           });
           return;
+        }
+        // Say what's about to change in the chat's own words first, like a person would, then do it.
+        if (reply.said) {
+          await appendMessage(appId, { role: 'assistant', kind: 'answer', source: reply.source, text: reply.said });
+          emit();
         }
         // Stop now stops the code being written; the change is then undone.
         stops.set(appId, () => stopCustom(appId));
@@ -175,7 +180,10 @@ export async function sendMessage(appId: string, text: string, ctx: RouteContext
         }
       }
       // Say what was done in their words, not a generic line.
-      const changes = reply.changes.map((l) => (l === CODE_CHANGE ? `Made your change: “${message.slice(0, 160)}”` : l));
+      // After the chat already said what it would do, a short "done" reads better than repeating it.
+      const changes = reply.changes.map((l) =>
+        l === CODE_CHANGE ? (reply.said ? 'Done. It’s in the app now.' : `Made your change: “${message.slice(0, 160)}”`) : l,
+      );
       void notifyIfInBackground({
         title: `${reply.spec.emoji} ${reply.spec.name} updated`,
         body: changes[0] ?? 'Your change is done. Tap to see it.',

@@ -440,6 +440,17 @@ function respond(prompt: string, options: GenerateOptions): string {
     const colour = prompt.includes('the last attempt left it out') ? '<style>.mock-cell{background-color:#ffffff;color:#000000}</style>' : '';
     return '```html\n' + (asked ? html.replace('</body>', `${colour}<div class="vm-card">Change applied: ${asked}</div></body>`) : html) + '\n```';
   }
+  // Talking about an app written in code: questions get an answer, anything else is done as asked.
+  if (options.system?.includes('"change":string|null')) {
+    const said = (prompt.match(/\nUser: ([^\n]*)$/)?.[1] ?? '').trim();
+    if (/\?\s*$|^(what|how|why|does|is|can)\b/i.test(said)) {
+      return JSON.stringify({ reply: `It works from the code you see: ${said.replace(/\?$/, '')}. Want me to change anything?`, change: null });
+    }
+    if (/^(ideas|let'?s (talk|discuss)|thinking)/i.test(said)) {
+      return JSON.stringify({ reply: 'A few ideas: 1) a speed boost pickup, 2) a second level, 3) a combo meter. Which one?', change: null });
+    }
+    return JSON.stringify({ reply: `I'll ${said.replace(/^please\s+/i, '').replace(/[.!]$/, '')}.`, change: said });
+  }
   if (options.system?.includes('{"reply":string')) return chatTurn(prompt);
   if (options.system?.includes('Classify')) return '{"intent":"change"}';
   if (options.system?.includes('talking out loud')) {
