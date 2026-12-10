@@ -7,7 +7,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert } from 'react-native';
 
 import NanoBridge from '../../modules/nano-bridge';
-import { appendMessage } from '../storage/store';
+import { appendMessage, getApp } from '../storage/store';
 
 const KEY = 'vm:crash-notes';
 type Notes = {
@@ -15,6 +15,8 @@ type Notes = {
   /** An HTML app open on screen (its game or page running). */
   running?: { appId: string; at: number };
   error?: { message: string; at: number };
+  /** Java memory in use, and which screens it grew on (see memoryWatch.ts). */
+  memory?: { mb: number; maxMb: number; trail: { screen: string; mb: number }[] };
 };
 
 let notes: Notes = {};
@@ -35,6 +37,16 @@ export function clearActivity(appId: string) {
   if (notes.activity?.appId !== appId) return;
   notes = { ...notes, activity: undefined };
   void save();
+}
+
+/** The latest memory reading. Saved at most every 30 seconds, or at once when it's high. */
+let lastMemoryWrite = 0;
+export function noteMemory(memory: NonNullable<Notes['memory']>) {
+  notes = { ...notes, memory };
+  if (Date.now() - lastMemoryWrite > 30_000 || memory.mb > memory.maxMb * 0.7) {
+    lastMemoryWrite = Date.now();
+    void save();
+  }
 }
 
 /** An app is running on screen now / no longer. */
@@ -93,7 +105,10 @@ export async function reportPreviousCrash(): Promise<void> {
   if (!previous.activity && !previous.error && !previous.running) return;
   await AsyncStorage.removeItem(KEY).catch(() => undefined);
   const { activity, error, running } = previous;
-  const detail = (m: string) => m.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 3).join(' · ').slice(0, 400);
+  // An out-of-memory crash: say where memory grew, which is what points at the cause.
+  const memory = error && /OutOfMemory|out of memory/i.test(error.message) ? await describeMemory(previous.memory) : '';
+  const detail = (m: string) =>
+    `${m.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 3).join(' · ').slice(0, 400)}${memory}`;
   const why = error ? ` The error was: ${detail(error.message)}` : ' No error was recorded, so the phone most likely closed it (low memory) or it was swiped away.';
   if (activity) {
     await appendMessage(activity.appId, {
@@ -111,4 +126,18 @@ export async function reportPreviousCrash(): Promise<void> {
     // Not tied to an app: say it where the person will see it, once the screen is up.
     setTimeout(() => Alert.alert('von mini closed unexpectedly', `The error was: ${detail(error.message)}`), 1500);
   }
+}
+
+/** "Memory grew on: Home 120 MB → 🎮 Dot Muncher 210 MB → Home 250 MB", from the saved trail. */
+async function describeMemory(memory: Notes['memory']): Promise<string> {
+  if (!memory?.trail.length) return '';
+  const names = await Promise.all(
+    memory.trail.map(async ({ screen, mb }) => {
+      const id = screen.match(/^\/app\/([^/]+)/)?.[1];
+      const app = id ? await getApp(id).catch(() => null) : null;
+      const name = app ? `${app.spec.emoji} ${app.spec.name}` : screen === '/' ? 'Home' : screen.replace(/^\//, '');
+      return `${name} ${mb} MB`;
+    }),
+  );
+  return ` · Memory (limit ${memory.maxMb} MB) on the screens before: ${names.join(' → ')}`;
 }

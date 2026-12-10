@@ -1,5 +1,5 @@
 import { Bangers_400Regular, useFonts } from '@expo-google-fonts/bangers';
-import { router, Stack } from 'expo-router';
+import { router, Stack, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 
@@ -8,6 +8,7 @@ import { useEffect } from 'react';
 import { AIProvider } from '../ai/AIContext';
 import { initAlerts } from '../alerts/notifications';
 import { installCrashCatcher, reportPreviousCrash } from '../diagnostics/crashNotes';
+import { noteScreen, startMemoryWatch } from '../diagnostics/memoryWatch';
 import { installEvalHook } from '../dev/evalHook';
 import { startAccount } from '../auth/account';
 import { loadRemoteConfig } from '../remote/remoteConfig';
@@ -34,12 +35,16 @@ export default function RootLayout() {
   useEffect(() => {
     installCrashCatcher();
     void reportPreviousCrash();
+    startMemoryWatch();
     void loadRemoteConfig();
     startAccount();
     void loadSchemePref();
     installEvalHook();
   }, []);
-  // Show notifications in the foreground, and open the app a tapped notification points at.
+  // Which screen is open, for the memory trail kept with the crash notes.
+  const path = usePathname();
+  useEffect(() => noteScreen(path), [path]);
+    // Show notifications in the foreground, and open the app a tapped notification points at.
   useEffect(() => initAlerts((url) => router.push(url as never)), []);
   return (
     <AIProvider>

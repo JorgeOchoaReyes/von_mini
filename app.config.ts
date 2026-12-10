@@ -48,6 +48,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   web: { favicon: './assets/favicon.png', output: 'single' },
   plugins: [
     'expo-router',
+    // The larger Java heap: von mini ran out of the standard one (see plugins/withLargeHeap.js).
+    './plugins/withLargeHeap',
     'expo-status-bar',
     // Gemini Nano on Android (AICore / ML Kit GenAI) requires API 26+.
     // usesCleartextTraffic: an AI server on the person's own Wi-Fi (Ollama, LM Studio, a LiteLLM proxy)
